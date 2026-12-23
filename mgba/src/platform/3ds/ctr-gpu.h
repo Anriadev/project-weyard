@@ -15,6 +15,8 @@ bool ctrInitGpu(void);
 void ctrDeinitGpu(void);
 
 void ctrSetViewportSize(s16 w, s16 h, bool tilt);
+/* Mueve lo que se dibuje despues, tambien fracciones de punto */
+void ctrSetShift(s16 w, s16 h, float x, float y);
 
 void ctrActivateTexture(const C3D_Tex* texture);
 void ctrTextureMultiply(void);
@@ -22,6 +24,7 @@ void ctrTextureBias(u32 color);
 void ctrAddRectEx(u32 color, s16 x, s16 y, s16 w, s16 h, s16 u, s16 v, s16 uw, s16 vh, float rotate);
 void ctrAddRect(u32 color, s16 x, s16 y, s16 u, s16 v, s16 w, s16 h);
 void ctrFlushBatch(void);
+int ctrVertexCount(void);
 void ctrStartFrame(void);
 void ctrEndFrame(void);
 

@@ -1,0 +1,492 @@
+# Mapa de RAM de Golden Sun (GBA) para el panel 3DS
+
+Estado de cada dato:
+- **FUENTE**: sacado de código abierto que lo usa en la práctica. Pendiente de comprobar con nuestra ROM.
+- **HIPÓTESIS**: deducido; hay que verificarlo antes de usarlo.
+- **VERIFICADO**: comprobado con un volcado de RAM real del juego.
+
+Toda la RAM listada es EWRAM (`0x02000000`–`0x0203FFFF`).
+
+## Golden Sun: La Edad Perdida (TLA / GS2)
+
+Fuente principal: [Karanum/gstla_emotracker_pack](https://github.com/Karanum/gstla_emotracker_pack),
+`scripts/autotracking.lua` y `scripts/autotracking_data.lua`.
+
+### Detección de "en partida"
+| Dirección | Tipo | Significado | Estado |
+|---|---|---|---|
+| `0x02000428` | u16 | `> 1` = en partida (no en título) | FUENTE |
+
+### Flags globales (array de bits)
+- Flag `n` → byte `0x02000040 + (n >> 3)`, bit `n & 7`. FUENTE
+- Flags `0x0`–`0x7`: personaje unido al grupo (Isaac, Garet, Ivan, Mia, Felix, Jenna, Sheba, Piers). FUENTE
+- `0x02000042` u16: tablillas (flags `0x10`–`0x1F`). FUENTE
+- Cofres: flags `0x800`–`0xFFF` (`0x02000140`–`0x0200023F`). FUENTE
+
+### Djinn obtenidos
+- `0x02000046`: 5 × u16 = 80 bits, **20 bits por elemento** (TLA usa 18; sobran 2).
+  - bits 0–19 Venus, 20–39 Mercurio, 40–59 Marte, 60–79 Júpiter. FUENTE
+  - Bit a 1 = djinn conseguido. Es el recuento global; **no** dice a quién está asignado ni si está en reposo.
+- Asignación por personaje y estado (Set/Standby/Recovery): está en el bloque de personaje. **Offset desconocido.** HIPÓTESIS pendiente.
+
+### Invocaciones
+- `0x0200024E` u16: bits 0–12 = Zagan, Megaera, Flora, Moloch, Ulysses, Haures, Eclipse, Coatlicue, Daedalus, Azul, Catastrophe, Charon, Iris. FUENTE
+
+### Bloque de personaje
+- Índices: 0 Isaac, 1 Garet, 2 Ivan, 3 Mia, 4 Felix, 5 Jenna, 6 Sheba, 7 Piers.
+- **Tamaño (stride): `0x14C`.** FUENTE
+- **Base: `0x02000520 + pc * 0x14C`.** VERIFICADO el 2026-12-21: en una partida nueva el panel muestra
+  a Felix y Jenna, nivel 5. La hipótesis anterior (`0x02000500`) era incorrecta en este juego.
+
+| Offset en el bloque | Contenido | Estado |
+|---|---|---|
+| `+0x58` (`0x02000578` para Isaac) | Psynergy: 32 × u32; id = u16 bajo, válido si `id > 0 && (id & 0xF000) == 0` | FUENTE |
+| `+0xD8` (`0x020005F8` para Isaac) | Objetos: 15 × u16; id del objeto = `& 0x1FF` | FUENTE |
+| bits altos del u16 de objeto | 9 equipado, 10 roto, 11-15 cantidad menos uno | equipado y cantidad VERIFICADO en GS1; roto FUENTE |
+| `+0x00` | nombre (texto) | HIPÓTESIS |
+| nivel, PV/PP actuales y máx., ATQ/DEF/AGI/SUERTE, EXP, clase | ? | Por localizar |
+
+### Objetos clave usados (artefactos)
+- `0x0200208B + artifact_id` (byte). Por ejemplo, Cura Hongo (Healing Fungus) → `0x02002186`. FUENTE
+
+### Pendiente en TLA
+Monedas, número y orden del grupo, ID de mapa/sala, posición X/Y del jugador, tiempo de juego.
+
+## Golden Sun (GS1)
+
+Comprobado el 2026-12-21 con un savestate real (`.ss1`, inicio de partida) y el menú del juego:
+Isaac, nivel 1, PV 30/30, PP 13/13.
+
+- **Base `0x02000500`, stride `0x14C`.** VERIFICADO: aparecen los nombres de los 8 bloques en su sitio.
+- Personajes unidos en `0x02000040`: solo Isaac. Coincide con la partida.
+
+| Offset | Contenido | Estado |
+|---|---|---|
+| `+0x00` | nombre (texto terminado en 0) | VERIFICADO |
+| `+0x0F` | nivel (u8) | VERIFICADO |
+| `+0x34`, `+0x36` | PV máximo, PP máximo (s16) | FUENTE (Alchemy); valor VERIFICADO |
+| `+0x38`, `+0x3A` | PV actual, PP actual (s16) | FUENTE (Alchemy); valor VERIFICADO |
+| `+0x3C`, `+0x3E`, `+0x40` | ataque, defensa, agilidad (u16) | FUENTE |
+| `+0x42` | suerte (u8) | FUENTE |
+| `+0x58` | Psynergy (32 × u32) | FUENTE |
+| `+0xD8` | objetos (15 × u16) | VERIFICADO contra el menú del juego |
+| `+0xF8`, `+0x108` | Djinn que tiene / activos (4 × u32, un bit por Djinn) | FUENTE |
+| `+0x118`, `+0x11C` | número de Djinn que tiene / activos (4 × u8) | FUENTE |
+| `+0x124` | experiencia (u32) | FUENTE; valor 0 coincide |
+| `+0x129` | clase (u8); nombre en el mensaje 1857 + n (GS1), 2915 + n (GS2) | VERIFICADO contra el menú |
+
+Los mismos offsets de personaje valen para los dos juegos (fuente:
+[Alchemy](https://github.com/PascalPixel/alchemy)). Orden de elementos: Venus, Mercurio, Marte, Júpiter.
+
+Los bits de Djinn siguen el orden de cada elemento (GS1: 0-6, GS2: 0-17). Los bits 18 y 19 son
+reservas del juego y el panel no los cuenta.
+
+**Escena actual** (s16), para saber si hay partida: GS1 `0x02000408`, GS2 `0x02000428`. Vale 0 en el título
+y más de 1 jugando. Comprobado: 3 en la partida real de GS1; 0 al poner el nombre en GS2.
+
+### Estado general de GS1 (empieza en `0x02000240`)
+
+| Dirección | Contenido | Estado |
+|---|---|---|
+| `0x02000250` | monedas (u32), también en GS2 | FUENTE; 0 en la partida de GS1 y 200 al empezar GS2 |
+| `0x0200040C` | área (s16) | FUENTE |
+| `0x0200041A` | mapa (s16) | FUENTE |
+| `0x0200041C`, `0x02000420` | posición x, y (16.16) | FUENTE |
+| `0x02000438` | orden del grupo (8 × u8) | FUENTE |
+
+En GS2 este bloque es más grande y sus posiciones están por comprobar.
+
+## Nombres de objetos (en la ROM)
+
+`gs-text.c` los descomprime de la ROM de quien juega. El nombre del objeto `n` es el mensaje `386 + n` en GS1
+y `607 + n` en GS2 (versiones en inglés, `AGSE` y `AGFE`). En otros idiomas no está comprobado y el panel
+muestra "Objeto n". Comprobado: 270 y 461 nombres iguales con dos lectores independientes.
+
+## Mapa
+
+Todo comprobado el 2026-12-21 con estados guardados de los dos juegos. Código: `gs-mapdata.c` (lectura) y
+`gs-map.c` (pestaña).
+
+**Bloque de estado** (GS1 `0x02000400`, GS2 `0x02000420`): +0 escena siguiente, +2 entrada, +8/+A escena y entrada
+de regreso, +0xC área, +0x1A mapa (1 = mundo), +0x1C x, +0x20 altura, +0x24 y (16.16). En zonas normales esa
+posición no se actualiza siempre. La "escena actual" de arriba (`0x408`/`0x428`) es en realidad la de regreso.
+
+**Datos de la zona**: puntero en IWRAM `0x03001E70` (GS1) o `0x03000020` (GS2).
+
+| Desde | Contenido |
+|---|---|
+| `+0` | puntero a la posición de la cámara (x, altura, y); la cámara se detiene en los bordes |
+| cámara `+0x60` | puntero al personaje al que sigue; su posición (x, altura, y) está en `+8` |
+| `+236` | límites: x mín., y mín., x máx., y máx. (16.16) |
+| `+256` GS1, `+260` GS2 | capas activas (3 × u8) |
+| `+260` paso 48 GS1, `+264` paso 56 GS2 | capas; puntero a su rejilla en `+44` / `+48` |
+
+En pantalla un personaje se ve en `y - altura`. Rejilla en `0x02010000` (128 × 128, 4 bytes, 12 bits bajos = bloque)
+y bloques en `0x02020000` (4 tiles). La capa k usa el fondo 3 - k; una capa puede ser luz translúcida (BLDCNT).
+
+**Indicadores** (u8 en `0x02000060`, los dos juegos): bit 3 combate, bit 4 diálogo o escena, bit 6 menú abierto.
+En combates y menús parte de los gráficos de la zona se sobrescribe, y el mapa no se vuelve a pintar.
+
+**Dibujo del mundo** (ROM): GS1 tabla `0x320000` recurso 27 (240 × 160); GS2 tabla `0x680000` recurso 36 (512 × 384).
+**Nombres de lugar**: mensaje 2459 + n (GS1) y 3672 + n (GS2), solo en inglés.
+
+## Cómo verificaremos
+
+1. Jugar con nuestro mGBA y crear un estado guardado (savestate) en un punto conocido
+   (por ejemplo: Isaac nivel 5, 120 monedas, 3 Djinn Venus).
+2. Extraer la EWRAM del savestate con un script de Python (`tools/`).
+3. Buscar los valores conocidos (nombre "Isaac", nivel, monedas…) y fijar cada offset.
+4. Cambiar un valor en el juego, hacer otro savestate y comparar los dos volcados (diff) para localizar
+   lo que falte (posición, mapa).
+
+## Retratos de los personajes (en la ROM)
+
+Verificado en los dos juegos (USA, Europe). Lector: `gs-faces.c`.
+
+- Tabla de recursos (punteros de 32 bits): GS1 `0x320000`, recurso 240 (ROM `0x4366F8`); GS2 `0x680000`, recurso 470 (ROM `0x95BB58`).
+- El recurso empieza con un desplazamiento `u16` por icono. Los iconos 0 a 7 son Isaac, Garet, Ivan, Mia, Felix, Jenna, Sheba y Piers.
+- Cada icono: paleta de 16 colores BGR555 (32 bytes) y 32 x 32 pixeles comprimidos, por filas.
+- Compresion: bits desde el menos significativo y lista de colores recientes (empieza 0..15; el color usado pasa al frente).
+  Cada color va precedido de un bit: 0 = el primero de la lista; 1 = sigue un codigo de puesto. Tras escribirlo, un bit 0 lo repite una vez mas.
+  Puestos: `00`=1, `010`/`011`=2/3, `100`/`101`=4/5, `110`... con mas unos para los siguientes; `11111111`+`0`=15, +`1`=fin. Detalle en `_place()`.
+
+## Aspecto del panel
+
+Imita los menús de los juegos. Los dibujos de los juegos se leen de la ROM al abrirla (`gs-skin.c`); el programa no lleva ninguno. Ventanas, botones, bolas de elemento, flechas y chinchetas se dibujan en `gs-ui.c`, que guarda todo en una sola textura de 512 × 512 (RGBA5551). Con una ROM desconocida se usa la letra de la consola y no hay iconos. El aspecto anterior está en `copias/aspecto-anterior.zip`.
+
+El panel solo se repinta cuando cambia algo (`_unchanged` en `gs-panel.c`, `panelKept` en `main.c`) y una vez por segundo; el mapa, siempre.
+
+Posiciones en la ROM (versiones en inglés, GS1 / GS2):
+
+| Qué | GS1 | GS2 | Formato |
+|---|---|---|---|
+| Letra de los menús | `0x3213B0` | `0x682410` | cuadros 8 × 8 de 4 bits desde el espacio; 1 = letra, 3 = sombra, 4 = fondo. Solo ASCII: tildes, ñ, ¿ y ¡ se componen |
+| Letra de los diálogos | `0x32224` | `0x5A4E0` | 32 bytes por letra desde el espacio: u16 ancho y 15 filas u16; Latin-1 |
+| Iconos de objetos | `0x29EE4` (255) | `0x4EB58` (370) | punteros; 16 × 16, misma compresión que los retratos, sin paleta |
+| Iconos de Psinergias | `0x2DE88` (160) | `0x54A14` (260) | igual |
+| Iconos de menú | recurso 241 | recurso 471 | tabla u16; LZ de 1024 bytes, 4 × 4 cuadros; se usan 24 × 24 |
+| Paleta de los iconos | `0x779C` | `0x17B10` | 224 colores; el 0, transparente |
+| Portada 240 × 160 | recurso 22 | recurso 22 | paleta (256 / 224 colores) y cuadros de 8 bits; GS1 LZ sin indicador, GS2 con él |
+| Descripción de objeto | mensaje 117 + id | 146 + id | |
+| Descripción de Psinergia | mensaje 1338 + id | 2181 + id | Djinn: id = 300 + 20 × elemento + número |
+
+Número de icono: objeto, u16 en +6 de su ficha; Psinergia, u16 en +4.
+
+La pantalla inicial lee de cada ROM solo los trozos que necesita (`gsSkinChunk`), sobre `romBuffer`, que está libre mientras no hay juego abierto.
+
+### Tamaño de la imagen
+
+La app abre en «Ampliada» (`SM_AF_TOP`, 360 × 240). El botón Pantalla de la pestaña Partida pasa por original, ampliada y estirada (`gsShortcutsScreen`) y lo guarda en `config.ini` (`screenMode`), igual que Ajustes. Si ya había un `screenMode` guardado, manda ese.
+
+### Menús de mGBA
+
+`gs-menu.c` da a los menús de mGBA (pausa, estados, ajustes, botones, trucos, archivos y avisos) el mismo aspecto, a través de `GUIMenuSetSkin` (`mgba-util/gui/menu.h`, `util/gui/menu.c`). Los textos se traducen al dibujar con la tabla `words`; no hay que traducirlos en su sitio, porque algunos son también claves de `config.ini`. Con el aspecto nuevo basta un toque para elegir, y reiniciar o cargar un estado piden confirmación. Las opciones de Game Boy solo salen con un juego de Game Boy.
+
+## Atajos y Psinergia de campo
+
+Código: `gs-shortcuts.c`. Comprobado el 2026-12-22 en los dos juegos (versiones en inglés).
+En pantalla está repartido: las Psinergias, en la ficha de cada personaje (pestaña Grupo; primero las que se pueden lanzar,
+con una gema); guardar, cargar y avance rápido, en la pestaña Partida.
+
+**Desde el bloque de estado** (GS1 `0x02000400`, GS2 `0x02000420`): `+0x58` y `+0x5A` teclas de los dos atajos (L y R),
+`+0x60` y `+0x62` su asignación (u16: bits 15-14 tipo, 0 Psinergia y 1 objeto; 13-10 personaje; 9-0 número).
+**Personaje** `+0x58`: 32 × u32 con las Psinergias que sabe (número en los 14 bits bajos).
+
+| | GS1 | GS2 |
+|---|---|---|
+| Tabla de Psinergia en la ROM | `0x7EE58`, 16 bytes | `0xB7C14`, 12 bytes |
+| Elemento / coste en PP | `+2` / `+9` | `+2` / `+9` |
+| Tipo de campo (0 = no sirve fuera de combate) | `+12` | `+6` |
+| Mensaje con el nombre | 819 + n | 1447 + n |
+
+Para lanzar, el panel escribe el atajo L, pulsa L unos fotogramas y devuelve el atajo que hubiera. No sirve en el mapa del mundo: allí el juego usa L y R para el mapa y el zoom.
+El guardado rápido va en la ranura 10 (`.ss10`), aparte de las del menú de mGBA. El avance rápido emula un fotograma
+de más sin dibujarlo; en Azahar casi no gana velocidad, porque el límite es la CPU.
+
+## Mover Djinn
+
+Código: `gs-djinn.c` (las llamadas al juego, en `gs-call.c`), pantallas en `gs-panel.c` (`_drawDjinn`, `_drawTrade`). El panel no escribe los datos: llama a las
+rutinas del propio juego entre dos fotogramas, y ellas recalculan clase y estadísticas. Solo cuando el juego espera al
+siguiente fotograma y no hay combate, diálogo ni menú (`0x02000060 & 0x58`); si no llega el momento en 45 fotogramas, avisa.
+Al cargar la ROM se comprueban las tablas de llamadas; si no coinciden, los Djinn solo se pueden ver.
+
+| Rutina | GS1 | GS2 |
+|---|---|---|
+| Activar | `0x0807A2E4` | `0x080B0C9C` |
+| Poner en espera | `0x0807A350` | `0x080B0D04` |
+| Quitar de la lista de espera | `0x0807A3A8` | `0x080B0D58` |
+| Añadir a la lista de espera | `0x0807A458` | `0x080B0E04` |
+| Pasar a otro personaje | `0x0807A498` | `0x080B0E40` |
+| Recalcular personaje | `0x08077428` | `0x080AD3F8` |
+| Quitar atajos que ya nadie sabe | `0x08091858` | `0x080D2454` |
+
+**Lista de espera** en `0x02000254`: 4 bytes por Djinn (elemento, número, personaje, turnos con signo: -1 en espera,
+-2 usado en una invocación, > 0 recuperándose). Cabe un máximo de 64 en GS1 y 72 en GS2, y detrás va la cuenta (u32):
+`0x02000354` en GS1, `0x02000374` en GS2.
+
+**Reglas del menú**, que el panel respeta: solo se puede dar un Djinn sin recibir otro si el reparto queda igualado
+(GS1: nadie del grupo a más de uno de otro; GS2: solo cuentan los dos implicados); si no, hay que cambiarlo.
+Los que se recuperan no se mueven. Máximo 10 de un elemento por personaje.
+
+Comprobado el 2026-12-22 en PC: activar, poner en espera, dar y cambiar dejan personajes, lista, atajos e indicadores
+idénticos byte a byte a hacerlo en el menú del juego, en los dos juegos.
+
+## Mover y equipar objetos
+
+Código: `gs-items.c`, pantallas en `gs-panel.c` (`_drawItem`, `_drawSwap`). Igual que con los Djinn: rutinas del juego, entre
+dos fotogramas y en el mismo orden que su menú. GS1 recalcula y luego refresca Psinergias; GS2, al revés.
+
+| | GS1 | GS2 |
+|---|---|---|
+| Añadir objeto (personaje, objeto) | `0x08078588` | `0x080AED6C` |
+| Quitar uno (personaje, hueco) | `0x080788C4` | `0x080AF148` |
+| Equipar (personaje, hueco) | `0x08078708` | `0x080AEF34` |
+| Refrescar Psinergias | `0x08078BF0` | `0x080B02D4` |
+| Fichas de objetos en la ROM, 0x2C bytes | `0x7B6A8` | `0xB2364` |
+
+**Hueco** (u16, 15 por personaje): bits 0-8 número, 9 equipado, 10 roto, 11-15 cantidad menos uno.
+**Ficha**: `+2` tipo, `+3` marcas (1 maldito, 2 no se puede quitar, 8 importante, 16 se apila), `+4` quién lo equipa (un bit por personaje).
+
+**Reglas del menú**: se da si hay hueco, o si ya lleva de ese y no llega a 30; sin hueco hay que cambiarlo por otro (pilas
+enteras). Lo equipado que no se puede quitar tampoco se da ni se cambia. Al pasarlo llega sin equipar.
+Desequipar no tiene rutina: el menú borra el bit 9 y recalcula, y el panel hace lo mismo.
+
+Comprobado el 2026-12-22 en PC, en los dos juegos: dar, cambiar, equipar y quitar dejan personajes, atajos e indicadores
+idénticos byte a byte a hacerlo en el menú; los casos no permitidos no cambian nada.
+
+## Comparar, curar, invocaciones y traspaso
+
+**Vistas previas** (`gsItemsCompare`, `gsDjinnPreview`): hacen el cambio de verdad con las rutinas del juego entre dos
+fotogramas, leen el resultado (`gs-stats.c`) y devuelven los personajes y la tabla de recuperación a como estaban. Una por
+fotograma. En el prólogo de GS1 (marca `0x20`) el juego fuerza la clase infantil, sin nombre: el panel no la enseña.
+
+**Curar** (`gs-heal.c`): objetos 180-190 y 233, Psinergias 90-99 y 101 (GS1) y 87-99 y 101 (GS2). Sin efecto, no se gasta nada.
+Estados del personaje: `+304` maldito, `+305` veneno (1) o veneno mortal (2).
+
+**Invocaciones** (`gs-summons.c`): orden en `0x84A8C` / `0xC14EC`, costes en `0x84A9C` (16) / `0xC150C` (29), 8 bytes cada una.
+Aprendidas: bits en EWRAM `0x24C`; las 16 primeras se dan por sabidas. En espera: entrada de recuperación con turnos -1.
+
+**Pistas de Djinn** (`gs-hints.c`): textos propios a partir de StrategyWiki y Golden Sun Syndicate, que coinciden.
+
+**Pasar la partida** (`gs-transfer.c`): lee el `.sav` de GS1 (partes 0-2, "CAMELOT" y suma de bytes), elige la partida
+terminada (byte 49) con más tiempo (la imagen de la memoria empieza tras la cabecera de 16 bytes del sector) y llama a `gmDataTransferApply` (`0x080AE411`) con los datos en el relleno libre
+del final de la ROM, que luego se restaura. Se conservan monedas, tiempo, opciones y grupo de Felix. Los de Isaac
+llegan cuando se unen en la historia. No se ofrece si ya están (marca `0x22`); marca `0x2F`: ya pasada.
+
+Comprobado el 2026-12-22 en PC (vista previa igual al cambio real en los casos probados, curas, traspaso y unión
+de Isaac con una partida terminada **real**, nivel 54 y 28 Djinn) y en Azahar. Falta en la consola.
+Los `.sps` (SharkPort) llevan el `.sav` de 64 KB dentro: cuatro campos con su longitud, 28 bytes y los datos.
+
+## Versiones españolas (AGSS y AGFS)
+
+Mismo código, datos, dibujos y RAM que las inglesas, en otro sitio de la ROM. Todo pasa por `gs-region.c`; letra e iconos, por
+la tabla de `gs-skin.c`.
+
+| Qué | GS1 | GS2 |
+|---|---|---|
+| Tablas de saltos | +0x5000 | +0x9000 |
+| Objetos, Psinergias, invocaciones | +0x5000 | +0x900C |
+| Tabla de recursos | `0x321800` | `0x680000` (igual) |
+| Textos: objetos, sus descripciones, Psinergias, las suyas, clases, lugares | 364, 95, 1066, 1585, 2104, 3039 | 607, 146, 1908, 2642, 3376, 4133 |
+
+Letras con tilde: un byte, como Latin-1. Los `.sav` ingleses se abren en las españolas (comprobado en los dos juegos); los estados
+guardados (`.ss`) no se deben mezclar, porque guardan direcciones de la ROM.
+En `overrides.c` se añadió `AGFS` con su bucle de espera (`0x8013566`): sin él el juego nunca descansa y el panel no puede llamar a sus rutinas.
+
+## Velocidad
+
+Entre el 47 y el 60 % de las instrucciones que ejecutan los dos juegos son sus propios bucles de mezcla de sonido.
+Cambios en el emulador (todos dan el mismo resultado que el original, ciclo a ciclo):
+
+- `src/gba/gs-mixer.c`: hace en nativo los bucles de mezcla y una raíz cuadrada. Los reconoce por la huella de sus
+  instrucciones; si no coincide, se interpretan como siempre. Se engancha en `_ARMInstructionB` y `ARMRunLoop`.
+- `isa-inlines.h`, `isa-thumb.c`, `isa-arm.c`: banderas de sumas y restas con las del propio procesador.
+- `src/gba/memory.c`: camino corto para IWRAM, EWRAM y ROM. `src/gba/audio.c`: no recalcula canales PSG parados.
+- `src/gba/core.c`: `threadedVideo.flushScanline` no se aplicaba al abrir un juego y el hilo de dibujo perdía media imagen.
+- `proxy.c`, `thread-proxy.c`: el dibujo puede ir hasta un fotograma por detrás. `main.c` enseña solo imágenes
+  completas (tres búferes); si va bien de tiempo, espera a la del fotograma actual para no añadir retraso.
+
+Milisegundos por fotograma en Azahar (el límite para 60 FPS es 16,7), antes y después:
+
+| Escena | Antes | Después |
+|---|---|---|
+| GS1 casa | 14 a 17 | 8 |
+| GS1 combate | 20,6 | 10,5 |
+| GS1 mapa del mundo | sin medida (29,3 a mitad del trabajo) | 22 |
+| GS2 pueblo | 31,2 | 21,3 |
+| GS2 mapa del mundo | sin medida (32,4 a mitad del trabajo) | 20 |
+
+Para medir: compilar con `-DGS_PRUEBA=ON`, poner `1` o `2` en `/mGBA/prueba.txt` y leer `/mGBA/medida.txt`
+(también deja huellas de RAM e imagen). Está apagado en la versión normal. Falta medir en la consola.
+
+## Idioma del port
+
+El port usa el idioma de la ROM (cuarta letra del código, `0xAF`): `S`, español; cualquier otra, inglés.
+- `gs-lang.c`: tabla español → inglés, **ordenada por bytes** (se busca con `bsearch`; un texto nuevo va en su sitio).
+  En el código los textos se escriben en español; `gsUiText`, `gsUiTitle`, `gsUiButton` y `gsUiNote` los traducen al dibujar.
+  Las frases montadas con `snprintf` necesitan `gsT()` en el formato y en cada trozo.
+- `gsPanelLoadGame` fija el idioma y trata el mismo juego en otro idioma como otro juego (vacía los nombres guardados).
+- `gs-selector.c` usa el idioma de la ROM señalada. `gs-menu.c`: con ROM inglesa deja los textos originales de mGBA.
+
+## Copias de seguridad
+
+`gs-backups.c`: al abrir un juego (no al volver de la pausa) copia su `.sav` a `/mGBA/copias/<ROM> <fecha hora>.sav` si no hay
+ya una igual; guarda las 5 últimas por ROM. Lee el archivo real (`savedata.realVf`), porque al abrir un estado mGBA tapa la
+partida de la tarjeta con la que lleva dentro y, al guardar en el juego, la reemplaza; «Reiniciar» no la destapa.
+Si no coinciden se avisa en Partida. Recuperar: copia antes la de la tarjeta y la que usa el juego, destapa, escribe,
+comprueba y reinicia. Resumen de cada partida, tras la cabecera del sector: nombre `+0`, nivel `+12`, fotogramas `+16`, monedas `+20`, Djinn `+24`.
+
+## Combate
+
+Enemigos: seis huecos con la misma ficha que los personajes (`0x14C`), en EWRAM `0x30878` (GS1) y `0x308C8` (GS2), igual en
+las versiones inglesas y españolas. Hueco vacío: nombre y PV máximos a 0. El nombre ya viene en el idioma de la ROM.
+Elementos (personajes y enemigos): en `+0x48`, poder y resistencia (u16) de Venus, Mercurio, Marte y Júpiter; el panel llama
+«débil» al elemento de menor resistencia (ninguno si son todas iguales).
+Combate = bit 3 de `0x02000060` y algún enemigo válido. Al empezar, el panel pasa a la pestaña Grupo («Combate») y al acabar
+vuelve a la que había, si no se cambió. Djinn recuperándose = los que se tienen, menos activos, menos en espera (tabla `0x254`).
+
+## Clases (gs-classes.c)
+
+Direcciones de la ROM inglesa (GS1 / GS2); en la española, más `0x5000` / `0x900C`.
+- Clases: `0x84B1C` (203) / `0xC15F4` (244), de `0x54` bytes: +0 familia (u32), +4 nivel que pide de cada elemento (4×u8),
+  +8 multiplicadores en décimas (PV, PP, ATQ, DEF, AGI, SUERTE), +16 dieciséis Psinergias con su nivel
+  (GS1: u8 número, u8 nivel, 2 vacíos; GS2: u16 número, u16 nivel).
+- Familia por elemento más fuerte y segundo: `0x88DB8` / `0xC6604`, u32 [4][4].
+- Fuerza propia de cada personaje: `0x844EC` / `0xC0F4C` + id × `0xB4` + `0x92` (4×u8; 54 en el suyo).
+- Regla (rutinas `0x080799B0` / `0x080B0144`): fuerza = 10 × Djinn activos + la propia. Los dos elementos mayores dan la
+  familia (si el segundo no llega a 10, cuenta el primero dos veces); vale la última clase de la familia con todos sus niveles × 10
+  alcanzados. GS2: Nadia 2→13, Piers 6→14, y los objetos 443, 444 y 445 equipados dan las familias 15, 16 y 17.
+  GS1: en el prólogo, clases 200 y 201; Nadia, 202.
+- Comprobado contra la rutina del juego en los 48.400 repartos posibles de las cuatro ROMs.
+- Psinergias: hay 519 en GS1 y 734 en GS2 (las de los objetos de clase pasan de 512).
+
+## Psinergias favoritas
+
+Hasta seis por juego, en `config.ini`: `gsFavorites1` y `gsFavorites2`, por parejas personaje.Psinergia (`0.90 4.140`); valen para
+las dos lenguas y para todas las partidas de ese juego. Se marcan con la estrella de la ficha y salen debajo del mapa
+(`gsFavoritesDraw`; el mapa se encoge con `bottom`). Se ocultan si el personaje no está o ya no la sabe; al marcar otra con las seis
+ocupadas, una oculta deja su sitio.
+
+## Ranuras de guardado (gs-slots.c)
+
+Seis por ROM: estados normales de mGBA, `.ss10` a `.ss15` (la antigua ranura rápida era `.ss10`, y sigue valiendo). Detrás de los datos
+de mGBA, que él ya no lee, va la imagen (60 × 40, RGB565: la media de cada cuadro de 4 × 4) y la ficha `struct Info` (marca `GS3DSr1`,
+hora, número del lugar, nivel y nombre). Sin esa marca sale «Sin imagen» con la fecha de mGBA, si la tiene.
+
+## Cofres por lugar (gs-chests.c, gs-chestdata.c)
+
+La marca del juego está en el array de flags (`0x02000040 + (n >> 3)`). La tabla se generó fuera (guiones en `docs/herramientas`, pensados
+para la carpeta temporal donde se hicieron); inglesa y española dan lo mismo.
+
+- **GS1**: en las listas de sucesos de cada mapa (recursos 879-974, comprimidos, se cargan en `0x02008000`). Registros de 12 bytes:
+  `u32 tipo, u16 número, u16 marca, u32 valor`, fin `0xFFFFFFFF`. Tesoro: `tipo & 15 == 3` y número desde `0x64`; `tipo >> 4 & 15` es el
+  recipiente (1 cofre). Valor `>> 20`: 1 objeto, 2 monedas, 5 mímico; el 3 (dos casos) no se cuenta, no se sabe qué es.
+  La lista de cada escena la da la rutina 4 del mapa (`0x02008021`), que mira la escena y a veces una marca.
+- **GS2**: tabla en ROM `0xF2204` (+`0x8FF4` en la española): `u16 0x4000 | escena, u16 0xFFFF` y registros `u16 tipo, número, marca,
+  contenido` (bit 15: monedas). Tipo `0x80` cofre, `0x81` mímico, `0x84` tablilla (marcas `0x10`-`0x1C`), `0x82` cofre vacío que no cuenta.
+  Tampoco los de contenido 0. El último grupo es el mapa del mundo (`0x4002`), cinco registros.
+- **Escenas**: tabla de 8 bytes en `0x9F1A8` (GS1, 201) y `0xF17A8` (GS2, 325): `u16 recurso, u8 zona, ...`. De la zona sale el nombre.
+- Comprobado con una partida terminada de GS1 (181 de 196) y otra muy avanzada de GS2. Cogido uno en directo en cada
+  juego (casa de Val y casa de Daila): cuenta y marca cambian al momento.
+
+### Marcas en el mapa (gsMapTreasures y gsMapFindEvents en gs-mapdata.c)
+
+- **GS1**: la lista de sucesos activa está en `[IWRAM 0x1EBC] + 0x10` (puntero). Depende de la historia: en la escena 7 hay cuatro listas
+  y, con la marca `0x834`, las vasijas salen sin premio (marca `0xFFFF`). Por eso se lee en vivo y no de una tabla. La casilla es la que
+  tiene ese número en el byte 2 de la rejilla (`0x02010000`). En el mapa del mundo la rejilla es otra cosa: su único tesoro no se señala.
+- **GS2**: lista de posiciones en `0x0202E008`: `u8 número, s16 x, s16 y`, fin `0xFF`. Vale también en el mapa del mundo. La rejilla NO
+  sirve: los números bajos son además puertas. Escena y número de cada tesoro, en `events` de gs-chestdata.c (`cof8.py`).
+- Altura del terreno (sube el punto en pantalla): clase = byte 3 de la rejilla (GS1) o `0x02024000 + casilla` (GS2); altura =
+  `(s8) [0x0202C000 + clase * 4 + 1] * 8`. Coincide con la del personaje.
+- La gema: dibujo de 16 x 16, puntero en `0x319CB0` (GS1 inglesa), `0x31C4B0` (GS1 española) y `0x311B10` (GS2).
+- Se apagan en la página de cofres; `gsMarks` en config.ini.
+
+## Nombres en el mapa del mundo (gs-placedata.c, `_drawPlaces` en gs-map.c)
+
+- El código del mapa cargado en `0x02008000` empieza con siete rutinas (8 bytes cada una, dirección en +4): la 1 da la tabla de entradas,
+  la 2 la de salidas, la 4 los sucesos.
+- Entradas: 24 bytes, `u16 número, u16 0xFFFF, s32 x, s32 y (16.16)...`. Mundo: `0x0200D274` (GS1), `0x0200D990` (GS2).
+- Salidas: u32 con `número << 20 | entrada << 12 | escena`; las palabras menores de `0x100000` son condiciones; fin `0x1FF`.
+  Mundo: `0x0200DA24` (GS1), `0x0200E1D0` (GS2). La salida N del mundo está donde la entrada N, y su escena da el nombre del lugar.
+- Kibombo no tiene salida directa: su posición es la entrada 27. Tabla generada con `lugares.py` (usa `mundos.py`).
+- Lugares visitados: marcas `0x180 + n` (EWRAM `0x40`), el juego las guarda en la partida. GS1: `n` = zona (byte 1 de la tabla de escenas).
+  GS2: `n` = byte 0 de la tabla `0x080F1140` (20 bytes por fila; +12 escena, +14 entrada o -1), que `0x080C9DE0` recorre en cada cambio de
+  escena. Solo cuenta la escena exacta: a Daila se llega por la 13 y su fila es la 10. Por eso Daila e Idejima (sin fila) se ven siempre;
+  el puente de Madra, las tierras del norte y la cueva de la aldea chamán usan la marca del sitio al que llevan.
+
+## Muñecos y marcador del mapa (gsSkinHead en gs-skin.c)
+
+- Cada dibujo es de 32 x 32 con la paleta común: byte < `0xE0`, un punto; desde `0xE0`, `byte - 0xDF` transparentes; `0`, fin.
+  En GS1 llevan dos bytes a cero delante. Se llega por tablas de punteros de 32 bits.
+- De frente: Isaac, puntero en `0x19BB04` (inglesa) y `0x19E304` (española); Félix, `0x307D94` (las dos).
+- El marcador es su cabeza: las 15 primeras filas con dibujo y un borde oscuro añadido. Las caras dibujadas a mano de gs-ui.c solo quedan
+  por si la ROM no es una conocida.
+
+## Djinn que faltan (gs-hints.c, `_readLost` en gs-panel.c)
+
+- Conseguido: marca `0x30 + 20 × elemento + número`, o que lo lleve alguien del grupo.
+- Dónde está cada uno: muñecos en los datos de cada mapa, `u16 dibujo, u16 marca, u32, s32 x, y, z`. Dibujos `0x5A`-`0x5D` en GS1 y
+  `0xF3`-`0xF6` en GS2 (Venus, Mercurio, Marte, Júpiter). Los del mapa del mundo están en los recursos 881 (GS1) y 1611 (GS2).
+- Salen todos menos Spring y Shade (vienen con Piers) y Rime (Lemuria, solo por las guías). Coinciden con las pistas.
+- La lista del segundo juego solo lleva los 44 suyos. El orden, más o menos el de la historia, está puesto a mano (`djtab.py`).
+
+## Bestiario (gs-bestiary.c)
+
+- Derrotados: marca `0x600 + enemigo` (EWRAM `0x40`), que el juego enciende al vencer y guarda en la partida; `enemigo` = fila + 8. En combate,
+  el número de enemigo está en la ficha en `+0x128` (u8, GS1) y `+0x14A` (u16, GS2).
+- Tabla (inglesa; la española con el desplazamiento de `gsRegionData`): GS1 `0x80EC8`, 165 filas de `0x54`; GS2 `0xB9E7C`, 379 de `0x4C`.
+  Nombre de la fila 0: mensajes 655 / 902 (GS1 en/es) y 1068 / 1529 (GS2). Nivel 0 = fila sin usar.
+- Fila: `+0xF` nivel, u16 desde `+0x10` PV, PP, ataque, defensa, agilidad; `+0x1A` suerte (u8). Después, GS1 / GS2: elementos (u8) `+0x34 / +0x2A`,
+  ocho ataques (u16) `+0x38 / +0x2E`, monedas `+0x4C / +0x42`, objeto `+0x4E / +0x44`, probabilidad `+0x50 / +0x46`, experiencia `+0x52 / +0x48`.
+- Elementos: GS1 `0x88E38`, GS2 `0xC6684`, 44 filas de 24 bytes; desde `+8`, poder y resistencia (u16) de Venus, Mercurio, Marte y Júpiter.
+- Objeto: cae si `0x20000 >> n` > azar de 16 bits, o sea 1 de cada `2^(n-1)`. Leído en el código de GS1 (`0x080C269C`) y GS2 (`0x0812845A`, igual).
+
+### Dibujos de combate (gsSkinEnemy en gs-skin.c)
+
+| | GS1 en | GS1 es | GS2 en | GS2 es |
+|---|---|---|---|---|
+| Enemigos (8 bytes, por número) | `0xC7420` | `0xCB438` | `0x130D0C` | `0x130D24` |
+| Dibujo -> recurso (u16 recurso, u16 dibujo) | `0x12FA0` | `0x127A0` | `0x2E91C` | igual |
+| Medidas de los dibujos (20 bytes) | `0x185024` | `0x187824` | `0x300000` | igual |
+| Tintes (5 de 256 bytes) | `0x92B8` | `0x8AB8` | `0x203A8` | igual |
+
+- Enemigo: u16 dibujo (0 = ninguno); byte 3, bits 1-4 = tinte (0 = los colores originales; `n` = tabla `n - 1`).
+- Medidas: ancho y alto en los bytes 0 y 1; `+12`, lista de punteros a las posturas si no van comprimidas (GS2: 538 y 579-585; sin tinte).
+- Recurso: formato por bits (`gsUnpackSome`). Empieza con un u32 por postura (su lugar en los datos), hasta un 0. La postura 0 es la de espera, de frente.
+- Cada postura, como los muñecos: de `0xE0` en adelante, puntos transparentes. Paleta general.
+- Jefes en dos mitades de 64 x 64 (dibujo y el siguiente, a su derecha): 476 y 483 en GS1; 561, 579, 581, 583, 585, 631 y 638 en GS2.
+- `docs/herramientas/enem.py` saca las hojas con todos.
+
+En el panel de combate, los enemigos con ficha (`gsBestiaryHas`, por el número de su hoja) salen como botón y la abren (`gsBestiaryShowEnemy`).
+
+En la ficha de un objeto, «Lo sueltan» abre la misma lista filtrada (`gsBestiaryShowItem`), del más fácil al más raro. Dos filas comparten ficha solo si son
+iguales desde el nivel hasta el final: Poseidón (93 y 94) y Dullahan (210 a 212) tienen versiones con otros ataques.
+
+## Reparto de la pantalla de abajo
+
+Pestañas (`enum Tab`, gs-panel.c): Grupo (Combate al pelear), Djinn, Objetos, Mapa, Guía, Partida; cada icono con su nombre. Guía (`_drawGuide`)
+abre el bestiario, los cofres (`gsChestsShowPlaces`), los Djinn que faltan y las invocaciones, con lo conseguido.
+Reglas: título arriba (`_drawHead`), «Volver» siempre abajo a la derecha, relieve o flecha en lo que se puede tocar. Las listas abiertas
+desde el mapa o el combate vuelven allí (`backTab`, `_leaveList`). El personaje elegido en Grupo es el que se ve luego en Objetos.
+
+## Nombre y portada
+
+La app se llama **Project Weyard** (`build.sh`: nombre del menú HOME y archivos `dist/ProjectWeyard.*`; el identificador `0xF6512` es el de antes, así
+que se instala encima). Fondo, título e icono propios: `tools/portada/pinta.py` los pinta por capas (necesita numpy y scipy; con `CAPAS="logo icono"` solo esas) y `tools/portada/empaqueta.py` los pasa a `gs-cover.bin`.
+Si cambia una imagen hay que ejecutar los dos y compilar; el icono lo recoge solo `tools/portada.py`.
+
+`gs-cover.c` mueve las capas en la pantalla inicial (rayos, fuego de los faros, motas, destello) y, con la palanca 3D subida, pinta un segundo ojo;
+fuera de la portada el 3D queda apagado. En la pantalla de abajo, el rótulo de cada juego sale de su ROM.
+
+En la cima hay dos espadas cruzadas de diseño propio (`sword()` en `pinta.py`), sin personajes, para que la portada no use nada de los juegos. La firma
+`/anriadev` va en la capa del logotipo, y el autor del menú HOME está en `build.sh`.
+
+### Cartel del menú HOME
+
+Modelo 3D propio: título con relieve, dos espadas y un sol. `tools/portada/cartel3d.py` pinta cada pieza con las funciones de `pinta.py`, saca su contorno, le
+da grosor y deja `cartel3d.png` (textura) y `cartel3d.bin` (vértices e índices). `tools/portada.py` los mete en el `banner.cgfx` de mGBA, del que solo quedan
+cabeceras y materiales: toda la geometría va en la sexta pieza (textura COMMON) y las otras cinco son un punto. No tiene animación. El emulador no enseña el menú
+HOME; para verlo, `tools/portada/vercartel.py <banner.bnr> <salida.png>` desde la raíz del proyecto lee el archivo terminado y lo pinta.
+
+El sonido del cartel es una fanfarria original: `tools/portada/melodia.py` la compone y sintetiza en `melodia.wav` (32 kHz, estéreo; el menú admite 3 segundos) y
+`cwav()` de `tools/portada.py` la mete en el banner. Para cambiarla: editar las notas, ejecutar `melodia.py` (necesita numpy) y compilar.

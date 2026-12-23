@@ -124,6 +124,9 @@ void mVideoLoggerRendererCreate(struct mVideoLogger* logger, bool readonly) {
 	}
 	logger->readData = _readData;
 	logger->dataContext = NULL;
+	logger->waitFrames = NULL;
+	logger->frameDone = NULL;
+	logger->framesPending = 0;
 
 	logger->init = NULL;
 	logger->deinit = NULL;

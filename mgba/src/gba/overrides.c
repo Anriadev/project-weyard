@@ -78,6 +78,7 @@ static const struct GBACartridgeOverride _overrides[] = {
 
 	// Golden Sun: The Lost Age
 	{ "AGFE", GBA_SAVEDATA_FLASH512, HW_NONE, 0x801353A },
+	{ "AGFS", GBA_SAVEDATA_FLASH512, HW_NONE, 0x8013566 },
 
 	// Koro Koro Puzzle - Happy Panechu!
 	{ "KHPJ", GBA_SAVEDATA_EEPROM, HW_TILT, GBA_IDLE_LOOP_NONE },

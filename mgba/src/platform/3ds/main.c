@@ -10,6 +10,8 @@
 #include <mgba/gba/interface.h>
 #include <mgba/internal/gba/gba.h>
 #include <mgba/internal/gba/input.h>
+#include <mgba/internal/gba/renderers/proxy.h>
+#include <mgba/feature/video-logger.h>
 #endif
 #ifdef M_CORE_GB
 #include <mgba/internal/gb/gb.h>
@@ -25,6 +27,16 @@
 #include <mgba-util/platform/3ds/3ds-vfs.h>
 #include <mgba-util/threading.h>
 #include "ctr-gpu.h"
+#include "gs-chests.h"
+#include "gs-djinn.h"
+#include "gs-heal.h"
+#include "gs-items.h"
+#include "gs-backups.h"
+#include "gs-menu.h"
+#include "gs-panel.h"
+#include "gs-shortcuts.h"
+#include "gs-selector.h"
+#include "gs-ui.h"
 
 #include <3ds.h>
 #include <3ds/gpu/gx.h>
@@ -40,7 +52,7 @@ static enum ScreenMode {
 	SM_AF_TOP,
 	SM_SF_TOP,
 	SM_MAX
-} screenMode = SM_PA_TOP;
+} screenMode = SM_AF_TOP;
 
 static enum FilterMode {
 	FM_NEAREST,
@@ -86,6 +98,20 @@ static enum {
 
 // TODO: Move into context
 static mColor* outputBuffer = NULL;
+
+// GS3DS: el hilo de dibujo va por su cuenta y deja aqui cada fotograma terminado;
+// asi la pantalla nunca ensena uno a medias
+#define READY_BUFFERS 3
+#define FRAME_TICKS (SYSCLOCK_ARM11 / 60)
+static mColor* readyBuffer[READY_BUFFERS];
+static LightLock readyLock;
+static LightEvent readyEvent;
+static int readyNow = -1; // el ultimo completo
+static int readyShown = -1; // el que esta leyendo la GPU
+static bool readyFresh = false; // aun no se ha ensenado
+static u64 gameTicks = 0; // cuando empezo a emularse este fotograma
+static u64 drawTicks = 0;
+static s64 lateTicks = 0; // lo que se arrastra de retraso
 static mColor* screenshotBuffer = NULL;
 static struct mAVStream stream;
 static int16_t* audioLeft = NULL;
@@ -101,6 +127,11 @@ static u32 frameCounter;
 static C3D_RenderTarget* topScreen;
 static C3D_RenderTarget* bottomScreen;
 static bool frameStarted = false;
+
+// GS3DS: la pantalla inferior conserva el panel hasta que algo cambie
+static bool panelKept = false; // lo que hay pintado es el panel, entero y al dia
+static bool panelThisFrame = false;
+static int panelVertices = 0;
 
 static C3D_RenderTarget* upscaleBuffer;
 static C3D_Tex upscaleBufferTex;
@@ -150,7 +181,78 @@ static bool _initGpu(void) {
 	return ctrInitGpu();
 }
 
+#ifdef GS_PRUEBA
+static volatile int testPictures = 0;
+static volatile int testOffset = -1;
+#endif
+
+static void _frameReady(void) {
+	LightLock_Lock(&readyLock);
+	int next = 0;
+	while (next == readyNow || next == readyShown) {
+		++next;
+	}
+	LightLock_Unlock(&readyLock);
+	memcpy(readyBuffer[next], outputBuffer, 256 * GBA_VIDEO_VERTICAL_PIXELS * sizeof(mColor));
+	LightLock_Lock(&readyLock);
+	readyNow = next;
+	readyFresh = true;
+	LightLock_Unlock(&readyLock);
+	LightEvent_Signal(&readyEvent);
+#ifdef GS_PRUEBA
+	++testPictures;
+	int id = testPictures + testOffset;
+	if (testOffset >= 0 && id % 100 == 0) {
+		u64 h = 1469598103934665603ULL;
+		int i;
+		for (i = 0; i < 256 * 160 / 2; ++i) {
+			h = (h ^ ((u32*) readyBuffer[next])[i]) * 0x100000001B3ULL;
+		}
+		FILE* f = fopen("/mGBA/imagen.txt", "a");
+		if (f) {
+			fprintf(f, "%u %08lX%08lX\n", (unsigned) id, (unsigned long) (h >> 32), (unsigned long) h);
+			fclose(f);
+		}
+	}
+#endif
+}
+
+// El fotograma mas nuevo que este completo
+static mColor* _takeFrame(void) {
+	u64 now = svcGetSystemTick();
+	if (drawTicks) {
+		lateTicks += (s64) (now - drawTicks) - FRAME_TICKS - FRAME_TICKS / 32;
+		if (lateTicks < 0) {
+			lateTicks = 0;
+		} else if (lateTicks > FRAME_TICKS * 2) {
+			lateTicks = FRAME_TICKS * 2;
+		}
+	}
+	drawTicks = now;
+	if (readyNow >= 0 && !lateTicks && !gsShortcutsFast()) {
+		// Vamos bien de tiempo: esperar un poco a que acabe el de ahora
+		s64 left = FRAME_TICKS * 3 / 4 - (s64) (now - gameTicks);
+		while (!readyFresh && left > 0) {
+			LightEvent_WaitTimeout(&readyEvent, left * 1000 / (SYSCLOCK_ARM11 / 1000000));
+			left = FRAME_TICKS * 3 / 4 - (s64) (svcGetSystemTick() - gameTicks);
+		}
+	}
+	LightLock_Lock(&readyLock);
+	readyShown = readyNow;
+	readyFresh = false;
+	LightLock_Unlock(&readyLock);
+	return readyShown < 0 ? outputBuffer : readyBuffer[readyShown];
+}
+
 static void _cleanup(void) {
+	GBAVideoProxyFrameReady = NULL;
+	int ready;
+	for (ready = 0; ready < READY_BUFFERS; ++ready) {
+		if (readyBuffer[ready]) {
+			linearFree(readyBuffer[ready]);
+			readyBuffer[ready] = NULL;
+		}
+	}
 	if (outputBuffer) {
 		linearFree(outputBuffer);
 		outputBuffer = NULL;
@@ -168,6 +270,7 @@ static void _cleanup(void) {
 	C3D_TexDelete(&outputTexture[1]);
 	C3D_Fini();
 
+	gsPanelDeinit();
 	ctrDeinitGpu();
 
 	gfxExit();
@@ -210,10 +313,21 @@ static void _drawStart(void) {
 	C3D_FrameBegin(0);
 	ctrStartFrame();
 
+	panelThisFrame = false;
 	C3D_FrameDrawOn(bottomScreen);
-	C3D_RenderTargetClear(bottomScreen, C3D_CLEAR_COLOR, 0, 0);
+	if (!panelKept) {
+		C3D_RenderTargetClear(bottomScreen, C3D_CLEAR_COLOR, 0, 0);
+	}
 	C3D_FrameDrawOn(topScreen);
 	C3D_RenderTargetClear(topScreen, C3D_CLEAR_COLOR, 0, 0);
+}
+
+static void _forgetPanel(void) {
+	if (panelKept && !panelThisFrame) {
+		ctrFlushBatch();
+		C3D_RenderTargetClear(bottomScreen, C3D_CLEAR_COLOR, 0, 0);
+	}
+	panelKept = false;
 }
 
 static void _drawEnd(void) {
@@ -248,11 +362,20 @@ static int _batteryState(void) {
 }
 
 static void _guiPrepare(void) {
+	if (panelThisFrame) {
+		panelVertices = ctrVertexCount();
+	} else {
+		_forgetPanel();
+	}
 	C3D_FrameDrawOn(bottomScreen);
 	ctrSetViewportSize(320, 240, true);
 }
 
 static void _guiFinish(void) {
+	if (panelThisFrame && ctrVertexCount() != panelVertices) {
+		// Un aviso de mGBA ha quedado encima del panel
+		panelKept = false;
+	}
 	ctrFlushBatch();
 }
 
@@ -295,6 +418,12 @@ static void _setup(struct mGUIRunner* runner) {
 	_map3DSKey(&runner->core->inputMap, KEY_R, GBA_KEY_R);
 
 	memset(outputBuffer, 0, 256 * 224 * sizeof(mColor));
+	LightLock_Lock(&readyLock);
+	readyNow = readyShown = -1;
+	readyFresh = false;
+	lateTicks = 0;
+	drawTicks = 0;
+	LightLock_Unlock(&readyLock);
 	runner->core->setVideoBuffer(runner->core, outputBuffer, 256);
 
 	unsigned mode;
@@ -315,6 +444,14 @@ static void _setup(struct mGUIRunner* runner) {
 	frameLimiter = true;
 
 	runner->core->setAudioBufferSize(runner->core, AUDIO_SAMPLES);
+}
+
+static void _gameLoaded(struct mGUIRunner* runner);
+
+/* Al abrir un juego; al volver de la pausa solo hace falta _gameLoaded */
+static void _gameOpened(struct mGUIRunner* runner) {
+	gsBackupsOpenGame(runner->core);
+	_gameLoaded(runner);
 }
 
 static void _gameLoaded(struct mGUIRunner* runner) {
@@ -341,6 +478,9 @@ static void _gameLoaded(struct mGUIRunner* runner) {
 		break;
 	}
 	osSetSpeedupEnable(true);
+	gsPanelLoadGame(runner->core);
+	gsFavoritesLoad(&runner->config);
+	gsChestsLoad(&runner->config);
 
 	if (hasSound != NO_SOUND) {
 		audioPos = 0;
@@ -402,6 +542,9 @@ static void _gameLoaded(struct mGUIRunner* runner) {
 }
 
 static void _gameUnloaded(struct mGUIRunner* runner) {
+	gsShortcutsPause(runner->core);
+	gsDjinnCancel();
+	gsItemsCancel();
 	osSetSpeedupEnable(false);
 	frameLimiter = true;
 
@@ -597,13 +740,59 @@ static void _prepareForFrame(struct mGUIRunner* runner) {
 	activeOutputTexture ^= 1;
 }
 
+#ifdef GS_PRUEBA
+static u64 testStart, testCore, testOther, testDraw;
+static int testFrames = 0;
+static FILE* testLog;
+#endif
+
 static void _drawFrame(struct mGUIRunner* runner, bool faded) {
 	UNUSED(runner);
+#ifdef GS_PRUEBA
+	u64 testNow = svcGetSystemTick();
+	if (testStart) {
+		testCore += testNow - testStart;
+	}
+	testDraw = testNow;
+	if (testOffset < 0 && testCore > 60 * FRAME_TICKS / 60) {
+		/* Al empezar todo va a la par: la imagen n es la del fotograma n + offset */
+		testOffset = runner->core->frameCounter(runner->core) - testPictures - runner->core->videoLogger->framesPending;
+	}
+	/* Huella de la RAM y los registros, para compararla con la del PC */
+	if (runner->core->platform(runner->core) == mPLATFORM_GBA && runner->core->frameCounter(runner->core) % 100 == 0) {
+		const struct GBA* gba = runner->core->board;
+		u64 h = 1469598103934665603ULL;
+		int i;
+		for (i = 0; i < 0x48000 / 4; ++i) {
+			h = (h ^ gba->memory.wram[i]) * 0x100000001B3ULL;
+		}
+		for (i = 0; i < 16; ++i) {
+			h = (h ^ (uint32_t) gba->cpu->gprs[i]) * 0x100000001B3ULL;
+		}
+		h = (h ^ (uint32_t) gba->cpu->cpsr.packed) * 0x100000001B3ULL;
+		h = (h ^ (uint32_t) gba->cpu->cycles) * 0x100000001B3ULL;
+		FILE* f = fopen("/mGBA/huella.txt", "a");
+		if (f) {
+			fprintf(f, "%u %08lX%08lX\n", (unsigned) runner->core->frameCounter(runner->core), (unsigned long) (h >> 32), (unsigned long) h);
+			fclose(f);
+		}
+	}
+	if (++testFrames == 120) {
+		if (!testLog) {
+			testLog = fopen("/mGBA/medida.txt", "w");
+		}
+		fprintf(testLog, "juego %.2f ms  resto %.2f ms\n", testCore / 120 / 268111.856, testOther / 120 / 268111.856);
+		fflush(testLog);
+		testCore = testOther = 0;
+		testFrames = 0;
+	}
+#endif
 	C3D_Tex* tex = &outputTexture[activeOutputTexture];
 
-	GSPGPU_FlushDataCache(outputBuffer, 256 * GBA_VIDEO_VERTICAL_PIXELS * 2);
+	mColor* frame = _takeFrame();
+	GSPGPU_FlushDataCache(frame, 256 * GBA_VIDEO_VERTICAL_PIXELS * 2);
 	C3D_SyncDisplayTransfer(
-			(u32*) outputBuffer, GX_BUFFER_DIM(256, GBA_VIDEO_VERTICAL_PIXELS),
+			(u32*) frame, GX_BUFFER_DIM(256, GBA_VIDEO_VERTICAL_PIXELS),
 			tex->data, GX_BUFFER_DIM(256, 256),
 			GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGB565) |
 				GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB565) |
@@ -614,6 +803,30 @@ static void _drawFrame(struct mGUIRunner* runner, bool faded) {
 	}
 
 	_drawTex(runner->core, faded, interframeBlending);
+
+	// GS3DS: panel tactil, solo si el juego ocupa la pantalla superior y no hay menu
+	if (!faded && screenMode >= SM_PA_TOP) {
+		C3D_FrameDrawOn(bottomScreen);
+		ctrSetViewportSize(320, 240, true);
+		panelThisFrame = gsPanelDraw(runner->core, runner->params.font, panelKept);
+		ctrFlushBatch();
+		if (panelThisFrame) {
+			panelKept = true;
+		} else {
+			_forgetPanel();
+		}
+	} else {
+		_forgetPanel();
+	}
+
+	// GS3DS: el contador, en la pantalla de arriba para no tapar el panel
+	runner->fpsDrawn = panelThisFrame && runner->showFps;
+	if (runner->fpsDrawn) {
+		C3D_FrameDrawOn(topScreen);
+		ctrSetViewportSize(400, 240, true);
+		gsUiText(runner->params.font, 397, 12, GUI_ALIGN_RIGHT, COL_GOLD, "%.1f", runner->fps);
+		ctrFlushBatch();
+	}
 }
 
 static void _drawScreenshot(struct mGUIRunner* runner, const mColor* pixels, unsigned width, unsigned height, bool faded) {
@@ -646,6 +859,31 @@ static uint16_t _pollGameInput(struct mGUIRunner* runner) {
 	uint32_t activeKeys = hidKeysHeld();
 	uint16_t keys = mInputMapKeyBits(&runner->core->inputMap, _3DS_INPUT, activeKeys, 0);
 	keys |= (activeKeys >> 24) & 0xF0;
+	// GS3DS: teclas que pulsa el panel, guardado y avance rapidos
+	if (!gsShortcutsCasting()) {
+		gsDjinnRun(runner->core);
+		gsItemsRun(runner->core);
+		gsHealRun(runner->core);
+	}
+	keys = gsShortcutsInput(runner->core, keys);
+	gsFavoritesSave(&runner->config);
+	gsChestsSave(&runner->config);
+	if (screenMode >= SM_PA_TOP) {
+		unsigned mode = SM_PA_TOP + gsShortcutsScreen(screenMode - SM_PA_TOP);
+		if (mode != screenMode) {
+			screenMode = mode;
+			mCoreConfigSetUIntValue(&runner->config, "screenMode", mode);
+			mCoreConfigSave(&runner->config);
+		}
+	}
+	gameTicks = svcGetSystemTick();
+#ifdef GS_PRUEBA
+	frameLimiter = false;
+	testStart = svcGetSystemTick();
+	if (testDraw) {
+		testOther += testStart - testDraw;
+	}
+#endif
 	return keys;
 }
 
@@ -657,6 +895,7 @@ static void _incrementScreenMode(struct mGUIRunner* runner) {
 
 static void _setFrameLimiter(struct mGUIRunner* runner, bool limit) {
 	UNUSED(runner);
+	limit = limit && !gsShortcutsFast();
 	if (frameLimiter == limit) {
 		return;
 	}
@@ -878,13 +1117,9 @@ int main(int argc, char* argv[]) {
 
 	gfxInit(GSP_BGR8_OES, GSP_BGR8_OES, true);
 
-	u8 model = 0;
-	cfguInit();
-	CFGU_GetSystemModel(&model);
-	if (model != CFG_MODEL_2DS) {
-		gfxSetWide(true);
-	}
-	cfguExit();
+	// GS3DS: no activamos el modo ancho (800 px). Azahar lo muestra estirado y cortado,
+	// y en "Pixel-Accurate" solo duplica cada pixel, asi que no aporta nitidez.
+	gfxSetWide(false);
 
 	if (!_initGpu()) {
 		outputTexture[0].data = NULL;
@@ -912,6 +1147,9 @@ int main(int argc, char* argv[]) {
 		gspWaitForPSC0();
 	}
 
+	gsPanelInit();
+	gsMenuInit();
+
 	struct GUIFont* font = GUIFontCreate();
 
 	if (!font) {
@@ -919,6 +1157,17 @@ int main(int argc, char* argv[]) {
 		return 1;
 	}
 	outputBuffer = linearMemAlign(256 * 224 * sizeof(mColor), 0x80);
+	LightLock_Init(&readyLock);
+	LightEvent_Init(&readyEvent, RESET_ONESHOT);
+	bool readyAll = true;
+	int ready;
+	for (ready = 0; ready < READY_BUFFERS; ++ready) {
+		readyBuffer[ready] = linearMemAlign(256 * GBA_VIDEO_VERTICAL_PIXELS * sizeof(mColor), 0x80);
+		readyAll = readyAll && readyBuffer[ready];
+	}
+	if (readyAll) {
+		GBAVideoProxyFrameReady = _frameReady;
+	}
 
 	struct mGUIRunner runner = {
 		.params = {
@@ -989,7 +1238,7 @@ int main(int argc, char* argv[]) {
 				.title = "Screen mode",
 				.data = GUI_V_S("screenMode"),
 				.submenu = 0,
-				.state = SM_PA_TOP,
+				.state = SM_AF_TOP,
 				.validStates = (const char*[]) {
 					"Pixel-Accurate/Bottom",
 					"Aspect-Ratio Fit/Bottom",
@@ -1046,7 +1295,7 @@ int main(int argc, char* argv[]) {
 #endif
 		.setup = _setup,
 		.teardown = NULL,
-		.gameLoaded = _gameLoaded,
+		.gameLoaded = _gameOpened,
 		.gameUnloaded = _gameUnloaded,
 		.prepareForFrame = _prepareForFrame,
 		.drawFrame = _drawFrame,
@@ -1103,7 +1352,7 @@ int main(int argc, char* argv[]) {
 		mGUILoadInputMaps(&runner);
 		mGUIRun(&runner, initialPath);
 	} else {
-		mGUIRunloop(&runner);
+		gsSelectorRun(&runner);
 	}
 
 	mGUIDeinit(&runner);

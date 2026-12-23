@@ -94,7 +94,7 @@ static void mGUIShowCheatSet(struct mGUIRunner* runner, struct mCheatDevice* dev
 		enum mGUICheatAction action = (enum mGUICheatAction) item->data.v.u;
 		switch (action) {
 		case CHEAT_ADD_LINE:
-			strlcpy(keyboard.title, "Add line", sizeof(keyboard.title));
+			strlcpy(keyboard.title, "Añadir línea", sizeof(keyboard.title));
 			keyboard.maxLen = 17;
 			if (runner->params.getText(&keyboard) == GUI_KEYBOARD_DONE) {
 				mCheatAddLine(set, keyboard.result, 0);
@@ -102,7 +102,7 @@ static void mGUIShowCheatSet(struct mGUIRunner* runner, struct mCheatDevice* dev
 			}
 			break;
 		case CHEAT_RENAME:
-			strlcpy(keyboard.title, "Rename cheat", sizeof(keyboard.title));
+			strlcpy(keyboard.title, "Cambiar nombre", sizeof(keyboard.title));
 			strlcpy(keyboard.result, set->name, sizeof(keyboard.result));
 			keyboard.maxLen = 50;
 			if (runner->params.getText(&keyboard) == GUI_KEYBOARD_DONE) {
@@ -176,8 +176,8 @@ void mGUIShowCheats(struct mGUIRunner* runner) {
 			struct GUIKeyboardParams keyboard;
 			GUIKeyboardParamsInit(&keyboard);
 			keyboard.maxLen = 50;
-			strlcpy(keyboard.title, "Cheat name", sizeof(keyboard.title));
-			strlcpy(keyboard.result, "New cheat", sizeof(keyboard.result));
+			strlcpy(keyboard.title, "Nombre del truco", sizeof(keyboard.title));
+			strlcpy(keyboard.result, "Truco nuevo", sizeof(keyboard.result));
 			if (runner->params.getText(&keyboard) == GUI_KEYBOARD_DONE) {
 				set = device->createSet(device, keyboard.result);
 				mCheatAddSet(device, set);

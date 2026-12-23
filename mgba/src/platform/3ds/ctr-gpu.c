@@ -112,6 +112,12 @@ void ctrSetViewportSize(s16 w, s16 h, bool tilt) {
 	C3D_FVUnifMtx4x4(GPU_GEOMETRY_SHADER, GSH_FVEC_projectionMtx, &projectionMtx);
 }
 
+void ctrSetShift(s16 w, s16 h, float x, float y) {
+	C3D_Mtx projectionMtx;
+	Mtx_OrthoTilt(&projectionMtx, -x, w - x, h - y, -y, 0.0, 1.0, true);
+	C3D_FVUnifMtx4x4(GPU_GEOMETRY_SHADER, GSH_FVEC_projectionMtx, &projectionMtx);
+}
+
 void ctrFlushBatch(void) {
 	int thisBatch = ctrNumVerts - ctrVertStart;
 	if (!thisBatch) {
@@ -211,6 +217,10 @@ void ctrAddRectEx(u32 color, s16 x, s16 y, s16 w, s16 h, s16 u, s16 v, s16 uw, s
 
 void ctrAddRect(u32 color, s16 x, s16 y, s16 u, s16 v, s16 w, s16 h) {
 	ctrAddRectEx(color, x, y, w, h, u, v, w, h, 0);
+}
+
+int ctrVertexCount(void) {
+	return ctrNumVerts;
 }
 
 void ctrStartFrame(void) {

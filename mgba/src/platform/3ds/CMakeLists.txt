@@ -54,9 +54,15 @@ set_source_files_properties(
 	${CMAKE_CURRENT_BINARY_DIR}/uishader.shbin.h
 	PROPERTIES GENERATED ON)
 
-add_executable(${BINARY_NAME}.elf ${GUI_SRC} main.c)
+add_executable(${BINARY_NAME}.elf ${GUI_SRC} main.c gs-panel.c gs-panel.h gs-selector.c gs-selector.h gs-cover.c gs-cover.h gs-map.c gs-map.h gs-backups.c gs-backups.h gs-slots.c gs-slots.h gs-bestiary.c gs-bestiary.h gs-chests.c gs-chests.h gs-chestdata.c gs-lang.c gs-lang.h gs-region.c gs-region.h gs-call.c gs-call.h gs-djinn.c gs-djinn.h gs-items.c gs-items.h gs-stats.c gs-stats.h gs-heal.c gs-heal.h gs-summons.c gs-summons.h gs-classes.c gs-classes.h gs-hints.c gs-hints.h gs-transfer.c gs-transfer.h gs-shortcuts.c gs-shortcuts.h gs-mapdata.c gs-placedata.c gs-mapdata.h gs-text.c gs-text.h gs-faces.c gs-faces.h gs-ui.c gs-ui.h gs-menu.c gs-menu.h gs-skin.c gs-skin.h)
 set_target_properties(${BINARY_NAME}.elf PROPERTIES COMPILE_DEFINITIONS "${OS_DEFINES};${FEATURE_DEFINES};${FUNCTION_DEFINES}")
+set_source_files_properties(gs-cover.c PROPERTIES COMPILE_DEFINITIONS "GS_COVER_FILE=\"${CMAKE_CURRENT_SOURCE_DIR}/gs-cover.bin\"" OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/gs-cover.bin")
 target_link_libraries(${BINARY_NAME}.elf ${BINARY_NAME} ${M_LIBRARY} ${OS_LIB})
+# Solo para medir: abre el juego de /mGBA/prueba.txt sin preguntar y apunta tiempos en /mGBA/medida.txt
+option(GS_PRUEBA "Modo de medicion" OFF)
+if(GS_PRUEBA)
+	target_compile_definitions(${BINARY_NAME}.elf PRIVATE GS_PRUEBA)
+endif()
 
 add_custom_command(OUTPUT ${BINARY_NAME}.smdh
                    COMMAND ${BANNERTOOL} makesmdh -s "${PROJECT_NAME}" -l "${SUMMARY}" -p "endrift" -i ${PROJECT_SOURCE_DIR}/res/mgba-48.png -o ${BINARY_NAME}.smdh

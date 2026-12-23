@@ -1,0 +1,11 @@
+# Build output
+/dist/
+/mgba/build-3ds/
+__pycache__/
+/tools/makerom/
+
+# Never commit game data
+*.gba
+*.sav
+*.ss[0-9]
+*.ss1[0-9]

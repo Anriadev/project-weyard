@@ -77,6 +77,8 @@ struct mGUIRunner {
 
 	const char* port;
 	float fps;
+	bool showFps;
+	bool fpsDrawn; /* GS3DS: ya lo ha dibujado drawFrame */
 	int64_t lastFpsCheck;
 	int32_t totalDelta;
 	struct mCircleBuffer fpsBuffer;

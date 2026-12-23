@@ -68,6 +68,10 @@ struct mVideoLogger {
 	void (*unlock)(struct mVideoLogger*);
 	void (*wait)(struct mVideoLogger*);
 	void (*wake)(struct mVideoLogger*, int y);
+	/* Espera a que queden como mucho tantos fotogramas sin dibujar */
+	void (*waitFrames)(struct mVideoLogger*, int pending);
+	void (*frameDone)(struct mVideoLogger*);
+	int framesPending;
 	void* context;
 
 	bool (*parsePacket)(struct mVideoLogger* logger, const struct mVideoLoggerDirtyInfo* packet);

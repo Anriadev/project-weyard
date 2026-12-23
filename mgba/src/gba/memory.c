@@ -473,7 +473,7 @@ uint32_t GBALoadBad(struct ARMCore* cpu) {
 	return value;
 }
 
-uint32_t GBALoad32(struct ARMCore* cpu, uint32_t address, int* cycleCounter) {
+ATTRIBUTE_NOINLINE static uint32_t _anyLoad32(struct ARMCore* cpu, uint32_t address, int* cycleCounter) {
 	struct GBA* gba = (struct GBA*) cpu->master;
 	struct GBAMemory* memory = &gba->memory;
 	uint32_t value = 0;
@@ -532,7 +532,7 @@ uint32_t GBALoad32(struct ARMCore* cpu, uint32_t address, int* cycleCounter) {
 	return ROR(value, rotate);
 }
 
-uint32_t GBALoad16(struct ARMCore* cpu, uint32_t address, int* cycleCounter) {
+ATTRIBUTE_NOINLINE static uint32_t _anyLoad16(struct ARMCore* cpu, uint32_t address, int* cycleCounter) {
 	struct GBA* gba = (struct GBA*) cpu->master;
 	struct GBAMemory* memory = &gba->memory;
 	uint32_t value = 0;
@@ -647,7 +647,7 @@ uint32_t GBALoad16(struct ARMCore* cpu, uint32_t address, int* cycleCounter) {
 	return ROR(value, rotate);
 }
 
-uint32_t GBALoad8(struct ARMCore* cpu, uint32_t address, int* cycleCounter) {
+ATTRIBUTE_NOINLINE static uint32_t _anyLoad8(struct ARMCore* cpu, uint32_t address, int* cycleCounter) {
 	struct GBA* gba = (struct GBA*) cpu->master;
 	struct GBAMemory* memory = &gba->memory;
 	uint32_t value = 0;
@@ -822,7 +822,7 @@ uint32_t GBALoad8(struct ARMCore* cpu, uint32_t address, int* cycleCounter) {
 #define STORE_BAD \
 	mLOG(GBA_MEM, GAME_ERROR, "Bad memory Store32: 0x%08X", address);
 
-void GBAStore32(struct ARMCore* cpu, uint32_t address, int32_t value, int* cycleCounter) {
+ATTRIBUTE_NOINLINE static void _anyStore32(struct ARMCore* cpu, uint32_t address, int32_t value, int* cycleCounter) {
 	struct GBA* gba = (struct GBA*) cpu->master;
 	struct GBAMemory* memory = &gba->memory;
 	int wait = 0;
@@ -874,7 +874,7 @@ void GBAStore32(struct ARMCore* cpu, uint32_t address, int32_t value, int* cycle
 	}
 }
 
-void GBAStore16(struct ARMCore* cpu, uint32_t address, int16_t value, int* cycleCounter) {
+ATTRIBUTE_NOINLINE static void _anyStore16(struct ARMCore* cpu, uint32_t address, int16_t value, int* cycleCounter) {
 	struct GBA* gba = (struct GBA*) cpu->master;
 	struct GBAMemory* memory = &gba->memory;
 	int wait = 0;
@@ -1019,7 +1019,7 @@ void GBAStore16(struct ARMCore* cpu, uint32_t address, int16_t value, int* cycle
 	}
 }
 
-void GBAStore8(struct ARMCore* cpu, uint32_t address, int8_t value, int* cycleCounter) {
+ATTRIBUTE_NOINLINE static void _anyStore8(struct ARMCore* cpu, uint32_t address, int8_t value, int* cycleCounter) {
 	struct GBA* gba = (struct GBA*) cpu->master;
 	struct GBAMemory* memory = &gba->memory;
 	int wait = 0;
@@ -1100,6 +1100,176 @@ void GBAStore8(struct ARMCore* cpu, uint32_t address, int8_t value, int* cycleCo
 		++wait;
 		if (address < GBA_BASE_ROM0) {
 			wait = GBAMemoryStall(cpu, wait);
+		}
+		*cycleCounter += wait;
+	}
+}
+
+/* Accesos corrientes: RAM y cartucho. Los demas (video, registros, BIOS, fuera de
+ * rango...) van por las funciones completas _any*, que valen para todo. */
+static inline bool _stalls(const struct GBAMemory* memory) {
+	return memory->activeRegion >= GBA_REGION_ROM0 && memory->prefetch;
+}
+
+/* Aparte y como ultima llamada, para que el camino corto no guarde registros */
+ATTRIBUTE_NOINLINE static uint32_t _stallLoad(struct ARMCore* cpu, uint32_t value, int wait, int* cycleCounter) {
+	*cycleCounter += GBAMemoryStall(cpu, wait);
+	return value;
+}
+
+ATTRIBUTE_NOINLINE static void _stallStore(struct ARMCore* cpu, int wait, int* cycleCounter) {
+	*cycleCounter += GBAMemoryStall(cpu, wait);
+}
+
+uint32_t GBALoad32(struct ARMCore* cpu, uint32_t address, int* cycleCounter) {
+	struct GBAMemory* memory = &((struct GBA*) cpu->master)->memory;
+	uint32_t region = address >> BASE_OFFSET;
+	uint32_t value;
+	int wait = 2;
+	int rotate = (address & 3) << 3;
+	if (region == GBA_REGION_IWRAM) {
+		LOAD_32(value, address & (GBA_SIZE_IWRAM - 4), memory->iwram);
+	} else if (region == GBA_REGION_EWRAM) {
+		LOAD_32(value, address & (GBA_SIZE_EWRAM - 4), memory->wram);
+		wait += memory->waitstatesNonseq32[GBA_REGION_EWRAM];
+	} else if (region - GBA_REGION_ROM0 <= GBA_REGION_ROM2 - GBA_REGION_ROM0 && (address & (GBA_SIZE_ROM0 - 4)) < memory->romSize) {
+		LOAD_32(value, address & (GBA_SIZE_ROM0 - 4), memory->rom);
+		if (cycleCounter) {
+			*cycleCounter += wait + memory->waitstatesNonseq32[region];
+		}
+		return ROR(value, rotate);
+	} else {
+		return _anyLoad32(cpu, address, cycleCounter);
+	}
+	value = ROR(value, rotate);
+	if (cycleCounter) {
+		if (_stalls(memory)) {
+			return _stallLoad(cpu, value, wait, cycleCounter);
+		}
+		*cycleCounter += wait;
+	}
+	return value;
+}
+
+uint32_t GBALoad16(struct ARMCore* cpu, uint32_t address, int* cycleCounter) {
+	struct GBAMemory* memory = &((struct GBA*) cpu->master)->memory;
+	uint32_t region = address >> BASE_OFFSET;
+	uint32_t value;
+	int wait = 2;
+	int rotate = (address & 1) << 3;
+	if (region == GBA_REGION_IWRAM) {
+		LOAD_16(value, address & (GBA_SIZE_IWRAM - 2), memory->iwram);
+	} else if (region == GBA_REGION_EWRAM) {
+		LOAD_16(value, address & (GBA_SIZE_EWRAM - 2), memory->wram);
+		wait += memory->waitstatesNonseq16[GBA_REGION_EWRAM];
+	} else if (region - GBA_REGION_ROM0 <= GBA_REGION_ROM2 - GBA_REGION_ROM0 && (address & (GBA_SIZE_ROM0 - 2)) < memory->romSize) {
+		LOAD_16(value, address & (GBA_SIZE_ROM0 - 2), memory->rom);
+		if (cycleCounter) {
+			*cycleCounter += wait + memory->waitstatesNonseq16[region];
+		}
+		return ROR(value, rotate);
+	} else {
+		return _anyLoad16(cpu, address, cycleCounter);
+	}
+	value = ROR(value, rotate);
+	if (cycleCounter) {
+		if (_stalls(memory)) {
+			return _stallLoad(cpu, value, wait, cycleCounter);
+		}
+		*cycleCounter += wait;
+	}
+	return value;
+}
+
+uint32_t GBALoad8(struct ARMCore* cpu, uint32_t address, int* cycleCounter) {
+	struct GBAMemory* memory = &((struct GBA*) cpu->master)->memory;
+	uint32_t region = address >> BASE_OFFSET;
+	uint32_t value;
+	int wait = 2;
+	if (region == GBA_REGION_IWRAM) {
+		value = ((uint8_t*) memory->iwram)[address & (GBA_SIZE_IWRAM - 1)];
+	} else if (region == GBA_REGION_EWRAM) {
+		value = ((uint8_t*) memory->wram)[address & (GBA_SIZE_EWRAM - 1)];
+		wait += memory->waitstatesNonseq16[GBA_REGION_EWRAM];
+	} else if (region - GBA_REGION_ROM0 <= GBA_REGION_ROM2 - GBA_REGION_ROM0 && (address & (GBA_SIZE_ROM0 - 1)) < memory->romSize) {
+		value = ((uint8_t*) memory->rom)[address & (GBA_SIZE_ROM0 - 1)];
+		if (cycleCounter) {
+			*cycleCounter += wait + memory->waitstatesNonseq16[region];
+		}
+		return value;
+	} else {
+		return _anyLoad8(cpu, address, cycleCounter);
+	}
+	if (cycleCounter) {
+		if (_stalls(memory)) {
+			return _stallLoad(cpu, value, wait, cycleCounter);
+		}
+		*cycleCounter += wait;
+	}
+	return value;
+}
+
+void GBAStore32(struct ARMCore* cpu, uint32_t address, int32_t value, int* cycleCounter) {
+	struct GBAMemory* memory = &((struct GBA*) cpu->master)->memory;
+	uint32_t region = address >> BASE_OFFSET;
+	int wait = 1;
+	if (region == GBA_REGION_IWRAM) {
+		STORE_32(value, address & (GBA_SIZE_IWRAM - 4), memory->iwram);
+	} else if (region == GBA_REGION_EWRAM) {
+		STORE_32(value, address & (GBA_SIZE_EWRAM - 4), memory->wram);
+		wait += memory->waitstatesNonseq32[GBA_REGION_EWRAM];
+	} else {
+		_anyStore32(cpu, address, value, cycleCounter);
+		return;
+	}
+	if (cycleCounter) {
+		if (_stalls(memory)) {
+			_stallStore(cpu, wait, cycleCounter);
+			return;
+		}
+		*cycleCounter += wait;
+	}
+}
+
+void GBAStore16(struct ARMCore* cpu, uint32_t address, int16_t value, int* cycleCounter) {
+	struct GBAMemory* memory = &((struct GBA*) cpu->master)->memory;
+	uint32_t region = address >> BASE_OFFSET;
+	int wait = 1;
+	if (region == GBA_REGION_IWRAM) {
+		STORE_16(value, address & (GBA_SIZE_IWRAM - 2), memory->iwram);
+	} else if (region == GBA_REGION_EWRAM) {
+		STORE_16(value, address & (GBA_SIZE_EWRAM - 2), memory->wram);
+		wait += memory->waitstatesNonseq16[GBA_REGION_EWRAM];
+	} else {
+		_anyStore16(cpu, address, value, cycleCounter);
+		return;
+	}
+	if (cycleCounter) {
+		if (_stalls(memory)) {
+			_stallStore(cpu, wait, cycleCounter);
+			return;
+		}
+		*cycleCounter += wait;
+	}
+}
+
+void GBAStore8(struct ARMCore* cpu, uint32_t address, int8_t value, int* cycleCounter) {
+	struct GBAMemory* memory = &((struct GBA*) cpu->master)->memory;
+	uint32_t region = address >> BASE_OFFSET;
+	int wait = 1;
+	if (region == GBA_REGION_IWRAM) {
+		((int8_t*) memory->iwram)[address & (GBA_SIZE_IWRAM - 1)] = value;
+	} else if (region == GBA_REGION_EWRAM) {
+		((int8_t*) memory->wram)[address & (GBA_SIZE_EWRAM - 1)] = value;
+		wait += memory->waitstatesNonseq16[GBA_REGION_EWRAM];
+	} else {
+		_anyStore8(cpu, address, value, cycleCounter);
+		return;
+	}
+	if (cycleCounter) {
+		if (_stalls(memory)) {
+			_stallStore(cpu, wait, cycleCounter);
+			return;
 		}
 		*cycleCounter += wait;
 	}

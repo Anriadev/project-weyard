@@ -20,6 +20,9 @@ struct GBAVideoProxyRenderer {
 	int flushScanline;
 };
 
+/* Se llama, desde el hilo de dibujo, con cada fotograma ya completo */
+extern void (*GBAVideoProxyFrameReady)(void);
+
 void GBAVideoProxyRendererCreate(struct GBAVideoProxyRenderer* renderer, struct GBAVideoRenderer* backend, struct mVideoLogger* logger);
 void GBAVideoProxyRendererShim(struct GBAVideo* video, struct GBAVideoProxyRenderer* renderer);
 void GBAVideoProxyRendererUnshim(struct GBAVideo* video, struct GBAVideoProxyRenderer* renderer);

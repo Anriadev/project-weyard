@@ -29,6 +29,8 @@ static void _handleEvent(struct mVideoLogger* logger, enum mVideoLoggerEvent eve
 static bool _parsePacket(struct mVideoLogger* logger, const struct mVideoLoggerDirtyInfo* packet);
 static uint16_t* _vramBlock(struct mVideoLogger* logger, uint32_t address);
 
+void (*GBAVideoProxyFrameReady)(void) = NULL;
+
 void GBAVideoProxyRendererCreate(struct GBAVideoProxyRenderer* renderer, struct GBAVideoRenderer* backend, struct mVideoLogger* logger) {
 	memset(renderer, 0, sizeof(*renderer));
 	renderer->d.init = GBAVideoProxyRendererInit;
@@ -248,6 +250,12 @@ static bool _parsePacket(struct mVideoLogger* logger, const struct mVideoLoggerD
 		break;
 	case DIRTY_FRAME:
 		proxyRenderer->backend->finishFrame(proxyRenderer->backend);
+		if (GBAVideoProxyFrameReady) {
+			GBAVideoProxyFrameReady();
+		}
+		if (logger->frameDone) {
+			logger->frameDone(logger);
+		}
 		break;
 	case DIRTY_FLUSH:
 		return false;
@@ -363,7 +371,13 @@ void GBAVideoProxyRendererWriteOAM(struct GBAVideoRenderer* renderer, uint32_t o
 void GBAVideoProxyRendererDrawScanline(struct GBAVideoRenderer* renderer, int y) {
 	struct GBAVideoProxyRenderer* proxyRenderer = (struct GBAVideoProxyRenderer*) renderer;
 	if (proxyRenderer->flushScanline == y) {
-		mVideoLoggerRendererFlush(proxyRenderer->logger);
+		// El dibujo puede ir hasta un fotograma por detras: los juegos alternan
+		// fotogramas pesados y ligeros, y asi los dos nucleos se compensan
+		if (proxyRenderer->logger->block && proxyRenderer->logger->waitFrames) {
+			proxyRenderer->logger->waitFrames(proxyRenderer->logger, 1);
+		} else {
+			mVideoLoggerRendererFlush(proxyRenderer->logger);
+		}
 	}
 	if (!proxyRenderer->logger->block) {
 		_copyExtraState(proxyRenderer);
@@ -380,7 +394,12 @@ void GBAVideoProxyRendererFinishFrame(struct GBAVideoRenderer* renderer) {
 	if (!proxyRenderer->logger->block) {
 		proxyRenderer->backend->finishFrame(proxyRenderer->backend);
 	}
+	ATOMIC_ADD(proxyRenderer->logger->framesPending, 1);
 	mVideoLoggerRendererFinishFrame(proxyRenderer->logger);
+	if (proxyRenderer->logger->block && proxyRenderer->logger->waitFrames) {
+		// Que cierre el fotograma ya, sin esperar a las lineas del siguiente
+		proxyRenderer->logger->wake(proxyRenderer->logger, GBA_VIDEO_VERTICAL_PIXELS - 1);
+	}
 	if (proxyRenderer->flushScanline < 0) {
 		mVideoLoggerRendererFlush(proxyRenderer->logger);
 	}

@@ -153,6 +153,12 @@ struct ARMInterruptHandler {
 	void (*readCPSR)(struct ARMCore* cpu);
 
 	void (*hitStub)(struct ARMCore* cpu, uint32_t opcode);
+
+	/* Salto hacia atras ya hecho: el bucle mide tantas instrucciones. Con 0 se
+	 * retoma a mitad el ultimo bucle conocido (gs-mixer.c) */
+	void (*loop)(struct ARMCore* cpu, int words);
+	uint32_t loopStart;
+	uint32_t loopBytes;
 };
 
 #define ARM_REGISTER_FILE struct { \

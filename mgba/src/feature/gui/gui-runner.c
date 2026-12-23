@@ -330,15 +330,29 @@ static void _log(struct mLogger* logger, int category, enum mLogLevel level, con
 
 static void _updateLoading(size_t read, size_t size, void* context) {
 	struct mGUIRunner* runner = context;
-	runner->params.drawStart();
-	if (runner->params.guiPrepare) {
-		runner->params.guiPrepare();
+	GUIShowStatus(&runner->params, "Loading...", NULL, size ? (int) (100 * read / size) : -1);
+}
+
+/* A single touch must not lose progress */
+static bool _confirm(struct mGUIRunner* runner, const struct GUIMenuItem* item) {
+	const char* message;
+	if (item->data.type != GUI_VARIANT_UNSIGNED) {
+		return true;
 	}
-	GUIFontPrintf(runner->params.font, runner->params.width / 2, (GUIFontHeight(runner->params.font) + runner->params.height) / 2, GUI_ALIGN_HCENTER, 0xFFFFFFFF, "Loading...%i%%", 100 * read / size);
-	if (runner->params.guiFinish) {
-		runner->params.guiFinish();
+	switch (item->data.v.u & RUNNER_COMMAND_MASK) {
+	case RUNNER_RESET:
+		message = "Reset the game?";
+		break;
+	case RUNNER_LOAD_STATE:
+		message = "Load this state?";
+		break;
+	default:
+		return true;
 	}
-	runner->params.drawEnd();
+	GUIMessageBoxSetBackground(&runner->background.d);
+	enum GUIMenuExitReason reason = GUIShowMessageBox(&runner->params, GUI_MESSAGE_BOX_OK | GUI_MESSAGE_BOX_CANCEL, 0, "%s\nUnsaved progress will be lost", message);
+	GUIMessageBoxSetBackground(NULL);
+	return reason == GUI_MENU_EXIT_ACCEPT;
 }
 
 void mGUIRun(struct mGUIRunner* runner, const char* path) {
@@ -401,15 +415,7 @@ void mGUIRun(struct mGUIRunner* runner, const char* path) {
 	*GUIMenuItemListAppend(&pauseMenu.items) = (struct GUIMenuItem) { .title = "Reset game", .data = GUI_V_U(RUNNER_RESET) };
 	*GUIMenuItemListAppend(&pauseMenu.items) = (struct GUIMenuItem) { .title = "Exit game", .data = GUI_V_U(RUNNER_EXIT) };
 
-	runner->params.drawStart();
-	if (runner->params.guiPrepare) {
-		runner->params.guiPrepare();
-	}
-	GUIFontPrint(runner->params.font, runner->params.width / 2, (GUIFontHeight(runner->params.font) + runner->params.height) / 2, GUI_ALIGN_HCENTER, 0xFFFFFFFF, "Loading...");
-	if (runner->params.guiFinish) {
-		runner->params.guiFinish();
-	}
-	runner->params.drawEnd();
+	GUIShowStatus(&runner->params, "Loading...", NULL, 0);
 
 	bool found = false;
 	mLOG(GUI_RUNNER, INFO, "Attempting to load %s", path);
@@ -483,6 +489,7 @@ void mGUIRun(struct mGUIRunner* runner, const char* path) {
 
 	int drawFps = false;
 	mCoreConfigGetIntValue(&runner->config, "fpsCounter", &drawFps);
+	runner->showFps = drawFps;
 
 	int mute = false;
 	mCoreConfigGetIntValue(&runner->config, "mute", &mute);
@@ -577,11 +584,11 @@ void mGUIRun(struct mGUIRunner* runner, const char* path) {
 			if (runner->drawFrame) {
 				runner->params.drawStart();
 				runner->drawFrame(runner, false);
-				if (showOSD || drawFps) {
+				if (showOSD || (drawFps && !runner->fpsDrawn)) {
 					if (runner->params.guiPrepare) {
 						runner->params.guiPrepare();
 					}
-					if (drawFps) {
+					if (drawFps && !runner->fpsDrawn) {
 						GUIFontPrintf(runner->params.font, 0, GUIFontHeight(runner->params.font), GUI_ALIGN_LEFT, 0x7FFFFFFF, "%.2f fps", runner->fps);
 					}
 					if (showOSD) {
@@ -648,7 +655,10 @@ void mGUIRun(struct mGUIRunner* runner, const char* path) {
 		GUIInvalidateKeys(&runner->params);
 		uint32_t keys = 0xFFFFFFFF; // Huge hack to avoid an extra variable!
 		struct GUIMenuItem* item;
-		enum GUIMenuExitReason reason = GUIShowMenu(&runner->params, &pauseMenu, &item);
+		enum GUIMenuExitReason reason;
+		do {
+			reason = GUIShowMenu(&runner->params, &pauseMenu, &item);
+		} while (reason == GUI_MENU_EXIT_ACCEPT && !_confirm(runner, item));
 		if (reason == GUI_MENU_EXIT_ACCEPT && item->data.type == GUI_VARIANT_UNSIGNED) {
 			switch (item->data.v.u & RUNNER_COMMAND_MASK) {
 			case RUNNER_EXIT:
@@ -702,6 +712,7 @@ void mGUIRun(struct mGUIRunner* runner, const char* path) {
 			runner->unpaused(runner);
 		}
 		mCoreConfigGetIntValue(&runner->config, "fpsCounter", &drawFps);
+		runner->showFps = drawFps;
 		mCoreConfigGetIntValue(&runner->config, "showOSD", &showOSD);
 		mCoreConfigGetIntValue(&runner->config, "mute", &mute);
 		mCoreConfigGetIntValue(&runner->config, "fastForwardMute", &fastForwardMute);

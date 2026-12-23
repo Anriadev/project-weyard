@@ -19,6 +19,17 @@ DEFINE_VECTOR(GUIMenuSavedList, struct GUIMenuSavedState);
 
 mLOG_DEFINE_CATEGORY(GUI_MENU, "GUI Menu", "gui.menu");
 
+static const struct GUIMenuSkin* skin = NULL;
+static struct GUIBackground* messageBackground = NULL;
+
+void GUIMenuSetSkin(const struct GUIMenuSkin* newSkin) {
+	skin = newSkin;
+}
+
+void GUIMessageBoxSetBackground(struct GUIBackground* background) {
+	messageBackground = background;
+}
+
 void _itemNext(struct GUIMenuItem* item, bool wrap) {
 	if (wrap || item->state < item->nStates - 1) {
 		unsigned oldState = item->state;
@@ -54,6 +65,8 @@ void GUIMenuStateInit(struct GUIMenuState* state) {
 	state->start = 0;
 	state->cursorOverItem = 0;
 	state->cursor = GUI_CURSOR_NOT_PRESENT;
+	state->cx = 0;
+	state->cy = 0;
 	state->resultItem = NULL;
 	GUIMenuSavedListInit(&state->stack, 0);
 }
@@ -106,6 +119,32 @@ enum GUIMenuExitReason GUIShowMenu(struct GUIParams* params, struct GUIMenu* men
 	}
 }
 
+/* Returns true if the button to go back was touched */
+static bool _pollSkinCursor(struct GUIMenu* menu, struct GUIMenuState* state) {
+	size_t size = GUIMenuItemListSize(&menu->items);
+	state->cursorOverItem = 0;
+	if (state->cursor != GUI_CURSOR_DOWN && state->cursor != GUI_CURSOR_CLICKED && state->cursor != GUI_CURSOR_DRAGGING) {
+		return false;
+	}
+	unsigned bottom = skin->top + skin->rows * skin->rowHeight;
+	if (state->cy >= skin->backY) {
+		return state->cx >= skin->backX && state->cursor == GUI_CURSOR_CLICKED;
+	}
+	if (state->cy < skin->top || state->cy >= bottom || !size) {
+		return false;
+	}
+	if (size > skin->rows && state->cx >= skin->listWidth) {
+		menu->index = (state->cy - skin->top) * size / (bottom - skin->top);
+		return false;
+	}
+	size_t index = state->start + (state->cy - skin->top) / skin->rowHeight;
+	if (index < size && state->cursor != GUI_CURSOR_DRAGGING) {
+		menu->index = index;
+		state->cursorOverItem = 1;
+	}
+	return false;
+}
+
 static enum GUIMenuExitReason GUIMenuPollInput(struct GUIParams* params, struct GUIMenu* menu, struct GUIMenuState* state) {
 	size_t lineHeight = GUIFontHeight(params->font);
 	size_t pageSize = params->height / lineHeight;
@@ -113,6 +152,9 @@ static enum GUIMenuExitReason GUIMenuPollInput(struct GUIParams* params, struct 
 		pageSize -= 4;
 	} else {
 		pageSize = 1;
+	}
+	if (skin) {
+		pageSize = skin->rows - 1;
 	}
 	uint32_t newInput = 0;
 	GUIPollInput(params, &newInput, NULL);
@@ -155,7 +197,10 @@ static enum GUIMenuExitReason GUIMenuPollInput(struct GUIParams* params, struct 
 	}
 
 	// Handle cursor movement
-	if (state->cursor != GUI_CURSOR_NOT_PRESENT) {
+	bool back = false;
+	if (skin) {
+		back = _pollSkinCursor(menu, state);
+	} else if (state->cursor != GUI_CURSOR_NOT_PRESENT) {
 		unsigned cx = state->cx;
 		unsigned cy = state->cy;
 		if (cx < params->width - 16) {
@@ -186,7 +231,7 @@ static enum GUIMenuExitReason GUIMenuPollInput(struct GUIParams* params, struct 
 		state->start = menu->index;
 	}
 	// Move the view down if the active item is after the bottom of the view
-	while ((menu->index - state->start + 4) * lineHeight > params->height) {
+	while (skin ? menu->index - state->start >= skin->rows : (menu->index - state->start + 4) * lineHeight > params->height) {
 		// TODO: Should this loop be replaced with division?
 		++state->start;
 	}
@@ -195,7 +240,7 @@ static enum GUIMenuExitReason GUIMenuPollInput(struct GUIParams* params, struct 
 	if (newInput & (1 << GUI_INPUT_CANCEL)) {
 		return GUI_MENU_EXIT_CANCEL;
 	}
-	if (newInput & (1 << GUI_INPUT_SELECT) || (state->cursorOverItem == 2 && state->cursor == GUI_CURSOR_CLICKED)) {
+	if (newInput & (1 << GUI_INPUT_SELECT) || (state->cursorOverItem == (skin ? 1 : 2) && state->cursor == GUI_CURSOR_CLICKED)) {
 		struct GUIMenuItem* item = GUIMenuItemListGetPointer(&menu->items, menu->index);
 		if (!item->readonly) {
 			if (item->submenu) {
@@ -212,10 +257,10 @@ static enum GUIMenuExitReason GUIMenuPollInput(struct GUIParams* params, struct 
 			}
 		}
 	}
-	if (state->cursorOverItem == 1 && (state->cursor == GUI_CURSOR_UP || state->cursor == GUI_CURSOR_NOT_PRESENT)) {
+	if (!skin && state->cursorOverItem == 1 && (state->cursor == GUI_CURSOR_UP || state->cursor == GUI_CURSOR_NOT_PRESENT)) {
 		state->cursorOverItem = 2;
 	}
-	if (newInput & (1 << GUI_INPUT_BACK)) {
+	if (back || newInput & (1 << GUI_INPUT_BACK)) {
 		return GUI_MENU_EXIT_BACK;
 	}
 
@@ -231,6 +276,14 @@ static void GUIMenuDraw(struct GUIParams* params, const struct GUIMenu* menu, co
 	}
 	if (params->guiPrepare) {
 		params->guiPrepare();
+	}
+	if (skin) {
+		skin->drawMenu(params, menu, state);
+		if (params->guiFinish) {
+			params->guiFinish();
+		}
+		params->drawEnd();
+		return;
 	}
 	unsigned y = lineHeight;
 	GUIFontPrint(params->font, 0, y, GUI_ALIGN_LEFT, 0xFFFFFFFF, menu->title);
@@ -295,29 +348,72 @@ enum GUIMenuExitReason GUIMenuRun(struct GUIParams* params, struct GUIMenu* menu
 	return GUI_MENU_CONTINUE;
 }
 
+static void _drawMessage(struct GUIParams* params, const char* text, const char* detail, int percent, int buttons) {
+	params->drawStart();
+	if (messageBackground) {
+		messageBackground->draw(messageBackground, NULL);
+	}
+	if (params->guiPrepare) {
+		params->guiPrepare();
+	}
+	if (skin) {
+		skin->drawMessage(params, text, detail, percent, buttons);
+	} else {
+		unsigned y = (GUIFontHeight(params->font) + params->height) / 2;
+		GUIFontPrint(params->font, params->width / 2, y, GUI_ALIGN_HCENTER, 0xFFFFFFFF, text);
+		if (detail) {
+			GUIFontPrint(params->font, params->width / 2, y + GUIFontHeight(params->font), GUI_ALIGN_HCENTER, 0xFFFFFFFF, detail);
+		}
+		if (percent >= 0) {
+			GUIFontPrintf(params->font, params->width / 2, y + GUIFontHeight(params->font) * 2, GUI_ALIGN_HCENTER, 0xFFFFFFFF, "%i%%", percent);
+		}
+	}
+	if (params->guiFinish) {
+		params->guiFinish();
+	}
+	params->drawEnd();
+}
+
+void GUIShowStatus(struct GUIParams* params, const char* text, const char* detail, int percent) {
+	_drawMessage(params, text, detail, percent, 0);
+}
+
 enum GUIMenuExitReason GUIShowMessageBox(struct GUIParams* params, int buttons, int frames, const char* format, ...) {
 	va_list args;
 	va_start(args, format);
 	char message[256] = {0};
 	vsnprintf(message, sizeof(message) - 1, format, args);
 	va_end(args);
+	/* A second line, if any */
+	char* detail = strchr(message, '\n');
+	if (detail) {
+		*detail = '\0';
+		++detail;
+	}
+	unsigned cx = 0;
+	unsigned cy = 0;
 
 	while (true) {
+#ifdef __3DS__
+		if (!aptMainLoop()) {
+			break;
+		}
+#endif
 		if (frames) {
 			--frames;
 			if (!frames) {
 				break;
 			}
 		}
-		params->drawStart();
-		if (params->guiPrepare) {
-			params->guiPrepare();
+		_drawMessage(params, message, detail, -1, buttons);
+		if (skin && GUIPollCursor(params, &cx, &cy) == GUI_CURSOR_CLICKED) {
+			switch (skin->messageButton(cx, cy, buttons)) {
+			case GUI_MESSAGE_BOX_OK:
+				return GUI_MENU_EXIT_ACCEPT;
+			case GUI_MESSAGE_BOX_CANCEL:
+				return GUI_MENU_EXIT_BACK;
+			}
 		}
-		GUIFontPrint(params->font, params->width / 2, (GUIFontHeight(params->font) + params->height) / 2, GUI_ALIGN_HCENTER, 0xFFFFFFFF, message);
-		if (params->guiFinish) {
-			params->guiFinish();
-		}
-		params->drawEnd();
 
 		uint32_t input = 0;
 		GUIPollInput(params, &input, 0);

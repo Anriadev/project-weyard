@@ -15,6 +15,7 @@ set(SOURCE_FILES
 	core.c
 	dma.c
 	gba.c
+	gs-mixer.c
 	hle-bios.c
 	input.c
 	io.c

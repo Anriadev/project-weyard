@@ -37,6 +37,38 @@
 #define ARM_V_ADDITION(M, N, D) (!(ARM_SIGN((M) ^ (N))) && (ARM_SIGN((M) ^ (D))))
 #define ARM_V_SUBTRACTION(M, N, D) ((ARM_SIGN((M) ^ (N))) && (ARM_SIGN((M) ^ (D))))
 
+/* Banderas NZCV de M + N y de M - N. En la consola las calcula el propio
+ * procesador, que es tambien un ARM. */
+static inline void _armFlagsAdd(struct ARMCore* cpu, int32_t m, int32_t n) {
+#if defined(__3DS__) && defined(__arm__) && !defined(__thumb__)
+	uint32_t psr;
+	__asm__("cmn %1, %2\n\tmrs %0, cpsr" : "=r"(psr) : "r"(m), "rI"(n) : "cc");
+	cpu->cpsr.flags = (psr >> 24) & 0xF0;
+#else
+	int32_t d = (uint32_t) m + (uint32_t) n;
+	cpu->cpsr.flags = 0;
+	cpu->cpsr.n = ARM_SIGN(d);
+	cpu->cpsr.z = !d;
+	cpu->cpsr.c = ARM_CARRY_FROM(m, n, d);
+	cpu->cpsr.v = ARM_V_ADDITION(m, n, d);
+#endif
+}
+
+static inline void _armFlagsSub(struct ARMCore* cpu, int32_t m, int32_t n) {
+#if defined(__3DS__) && defined(__arm__) && !defined(__thumb__)
+	uint32_t psr;
+	__asm__("cmp %1, %2\n\tmrs %0, cpsr" : "=r"(psr) : "r"(m), "rI"(n) : "cc");
+	cpu->cpsr.flags = (psr >> 24) & 0xF0;
+#else
+	int32_t d = (uint32_t) m - (uint32_t) n;
+	cpu->cpsr.flags = 0;
+	cpu->cpsr.n = ARM_SIGN(d);
+	cpu->cpsr.z = !d;
+	cpu->cpsr.c = ARM_BORROW_FROM(m, n, d);
+	cpu->cpsr.v = ARM_V_SUBTRACTION(m, n, d);
+#endif
+}
+
 #define ARM_WAIT_SMUL(R, WAIT)                                            \
 	{                                                                     \
 		int32_t wait = WAIT;                                              \

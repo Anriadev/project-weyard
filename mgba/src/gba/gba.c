@@ -50,6 +50,7 @@ static void GBAHitStub(struct ARMCore* cpu, uint32_t opcode);
 static void GBAIllegal(struct ARMCore* cpu, uint32_t opcode);
 static void GBABreakpoint(struct ARMCore* cpu, int immediate);
 static void GBATestIRQNoDelay(struct ARMCore* cpu);
+void GBAGoldenSunLoop(struct ARMCore* cpu, int words);
 
 static void _triggerIRQ(struct mTiming*, void* user, uint32_t cyclesLate);
 
@@ -227,6 +228,9 @@ void GBAInterruptHandlerInit(struct ARMInterruptHandler* irqh) {
 	irqh->hitIllegal = GBAIllegal;
 	irqh->readCPSR = GBATestIRQNoDelay;
 	irqh->hitStub = GBAHitStub;
+	irqh->loop = GBAGoldenSunLoop;
+	irqh->loopStart = 0;
+	irqh->loopBytes = 0;
 	irqh->bkpt16 = GBABreakpoint;
 	irqh->bkpt32 = GBABreakpoint;
 }

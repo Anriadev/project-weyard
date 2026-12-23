@@ -69,16 +69,7 @@ static bool _refreshDirectory(struct GUIParams* params, const char* currentPath,
 				return false;
 			}
 
-			params->drawStart();
-			if (params->guiPrepare) {
-				params->guiPrepare();
-			}
-			GUIFontPrintf(params->font, 0, GUIFontHeight(params->font), GUI_ALIGN_LEFT, 0xFFFFFFFF, "(scanning for items: %"PRIz"u)", i);
-			GUIFontPrintf(params->font, 0, GUIFontHeight(params->font) * 2, GUI_ALIGN_LEFT, 0xFFFFFFFF, "%s", currentPath);
-			if (params->guiFinish) {
-				params->guiFinish();
-			}
-			params->drawEnd();
+			GUIShowStatus(params, "Reading folder...", currentPath, -1);
 		}
 		const char* name = de->name(de);
 		if (name[0] == '.') {
@@ -112,16 +103,7 @@ static bool _refreshDirectory(struct GUIParams* params, const char* currentPath,
 					return false;
 				}
 
-				params->drawStart();
-				if (params->guiPrepare) {
-					params->guiPrepare();
-				}
-				GUIFontPrintf(params->font, 0, GUIFontHeight(params->font), GUI_ALIGN_LEFT, 0xFFFFFFFF, "(scanning item %"PRIz"u of %"PRIz"u)", i, items);
-				GUIFontPrintf(params->font, 0, GUIFontHeight(params->font) * 2, GUI_ALIGN_LEFT, 0xFFFFFFFF, "%s", currentPath);
-				if (params->guiFinish) {
-					params->guiFinish();
-				}
-				params->drawEnd();
+				GUIShowStatus(params, "Reading folder...", currentPath, items ? (int) (100 * i / items) : -1);
 			}
 			struct GUIMenuItem* testItem = GUIMenuItemListGetPointer(currentFiles, item);
 			if (!GUIVariantCompareUInt(testItem->data, VFS_FILE)) {

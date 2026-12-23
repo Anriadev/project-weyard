@@ -24,6 +24,8 @@ static void _lock(struct mVideoLogger* logger);
 static void _unlock(struct mVideoLogger* logger);
 static void _wait(struct mVideoLogger* logger);
 static void _wake(struct mVideoLogger* logger, int y);
+static void _waitFrames(struct mVideoLogger* logger, int pending);
+static void _frameDone(struct mVideoLogger* logger);
 
 void mVideoThreadProxyCreate(struct mVideoThreadProxy* renderer) {
 	mVideoLoggerRendererCreate(&renderer->d, false);
@@ -36,6 +38,8 @@ void mVideoThreadProxyCreate(struct mVideoThreadProxy* renderer) {
 	renderer->d.unlock = _unlock;
 	renderer->d.wait = _wait;
 	renderer->d.wake = _wake;
+	renderer->d.waitFrames = _waitFrames;
+	renderer->d.frameDone = _frameDone;
 
 	renderer->d.writeData = _writeData;
 	renderer->d.readData = _readData;
@@ -61,6 +65,7 @@ void mVideoThreadProxyReset(struct mVideoLogger* logger) {
 		ConditionWait(&proxyRenderer->fromThreadCond, &proxyRenderer->mutex);
 	}
 	RingFIFOClear(&proxyRenderer->dirtyQueue);
+	ATOMIC_STORE(logger->framesPending, 0);
 	MutexUnlock(&proxyRenderer->mutex);
 }
 
@@ -94,6 +99,7 @@ void _proxyThreadRecover(struct mVideoThreadProxy* proxyRenderer) {
 		return;
 	}
 	RingFIFOClear(&proxyRenderer->dirtyQueue);
+	ATOMIC_STORE(proxyRenderer->d.framesPending, 0);
 	MutexUnlock(&proxyRenderer->mutex);
 	ThreadJoin(&proxyRenderer->thread);
 	proxyRenderer->threadState = PROXY_THREAD_IDLE;
@@ -172,9 +178,50 @@ static void _unlock(struct mVideoLogger* logger) {
 
 static void _wake(struct mVideoLogger* logger, int y) {
 	struct mVideoThreadProxy* proxyRenderer = (struct mVideoThreadProxy*) logger;
-	if ((y & 15) == 15) {
+	if (y == GBA_VIDEO_VERTICAL_PIXELS - 1) {
+		// Fin de fotograma: con el cerrojo, para que el aviso no se pierda
+		MutexLock(&proxyRenderer->mutex);
+		ConditionWake(&proxyRenderer->toThreadCond);
+		MutexUnlock(&proxyRenderer->mutex);
+	} else if ((y & 15) == 15) {
 		ConditionWake(&proxyRenderer->toThreadCond);
 	}
+}
+
+static void _waitFrames(struct mVideoLogger* logger, int pending) {
+	struct mVideoThreadProxy* proxyRenderer = (struct mVideoThreadProxy*) logger;
+	int now;
+	ATOMIC_LOAD(now, logger->framesPending);
+	if (now <= pending && proxyRenderer->threadState != PROXY_THREAD_STOPPED) {
+		return;
+	}
+	if (proxyRenderer->threadState == PROXY_THREAD_STOPPED) {
+		mLOG(GBA_VIDEO, ERROR, "Proxy thread stopped prematurely!");
+		_proxyThreadRecover(proxyRenderer);
+		return;
+	}
+	MutexLock(&proxyRenderer->mutex);
+	while (true) {
+		ATOMIC_LOAD(now, logger->framesPending);
+		// Con la cola vacia y el hilo parado ya no queda nada que esperar
+		if (now <= pending || (!RingFIFOSize(&proxyRenderer->dirtyQueue) && proxyRenderer->threadState != PROXY_THREAD_BUSY)) {
+			break;
+		}
+		if (proxyRenderer->threadState == PROXY_THREAD_STOPPED) {
+			break;
+		}
+		ConditionWake(&proxyRenderer->toThreadCond);
+		ConditionWait(&proxyRenderer->fromThreadCond, &proxyRenderer->mutex);
+	}
+	MutexUnlock(&proxyRenderer->mutex);
+}
+
+static void _frameDone(struct mVideoLogger* logger) {
+	struct mVideoThreadProxy* proxyRenderer = (struct mVideoThreadProxy*) logger;
+	MutexLock(&proxyRenderer->mutex);
+	ATOMIC_SUB(logger->framesPending, 1);
+	ConditionWake(&proxyRenderer->fromThreadCond);
+	MutexUnlock(&proxyRenderer->mutex);
 }
 
 static THREAD_ENTRY _proxyThread(void* logger) {
@@ -184,7 +231,9 @@ static THREAD_ENTRY _proxyThread(void* logger) {
 	MutexLock(&proxyRenderer->mutex);
 	ConditionWake(&proxyRenderer->fromThreadCond);
 	while (proxyRenderer->threadState != PROXY_THREAD_STOPPED) {
-		ConditionWait(&proxyRenderer->toThreadCond, &proxyRenderer->mutex);
+		if (proxyRenderer->event || !RingFIFOSize(&proxyRenderer->dirtyQueue)) {
+			ConditionWait(&proxyRenderer->toThreadCond, &proxyRenderer->mutex);
+		}
 		if (proxyRenderer->threadState == PROXY_THREAD_STOPPED) {
 			break;
 		}

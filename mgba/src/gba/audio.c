@@ -364,12 +364,26 @@ void GBAAudioSample(struct GBAAudio* audio, int32_t timestamp) {
 
 	int maxSample = 2 << GBARegisterSOUNDBIASGetResolution(audio->soundbias);
 	int sample;
+	const struct GBAudio* psg = &audio->psg;
+	bool psgKnown = false;
+	int16_t psgLeft = 0;
+	int16_t psgRight = 0;
 	for (sample = audio->sampleIndex; timestamp >= audio->sampleInterval && sample < maxSample; ++sample, timestamp -= audio->sampleInterval) {
 		int16_t sampleLeft = 0;
 		int16_t sampleRight = 0;
 		int psgShift = 4 - audio->volume;
-		GBAudioRun(&audio->psg, sample * audio->sampleInterval + audio->lastSample, 0xF);
-		GBAudioSamplePSG(&audio->psg, &sampleLeft, &sampleRight);
+		int32_t now = sample * audio->sampleInterval + audio->lastSample;
+		// Con los cuatro canales parados GBAudioRun no hace nada y el nivel no cambia
+		if (psg->playingCh1 || psg->playingCh2 || psg->playingCh3 || psg->playingCh4 || now - psg->ch1.lastUpdate > 0x40000000 || now - psg->ch2.lastUpdate > 0x40000000) {
+			GBAudioRun(&audio->psg, now, 0xF);
+			psgKnown = false;
+		}
+		if (!psgKnown) {
+			GBAudioSamplePSG(&audio->psg, &psgLeft, &psgRight);
+			psgKnown = true;
+		}
+		sampleLeft = psgLeft;
+		sampleRight = psgRight;
 		sampleLeft >>= psgShift;
 		sampleRight >>= psgShift;
 

@@ -109,6 +109,28 @@ enum GUIMessageBoxButtons {
 };
 
 struct GUIParams;
+
+/* GoldenSun3DS: another look for the menus. NULL keeps the original one. */
+struct GUIMenuSkin {
+	/* Where the list is, so it can be touched */
+	unsigned top;
+	unsigned rowHeight;
+	unsigned rows;
+	unsigned listWidth; /* with scrollbar */
+	unsigned backX, backY; /* the button in the lower right corner */
+	void (*drawMenu)(struct GUIParams*, const struct GUIMenu*, const struct GUIMenuState*);
+	/* percent: negative for no bar */
+	void (*drawMessage)(struct GUIParams*, const char* text, const char* detail, int percent, int buttons);
+	/* The touched GUIMessageBoxButtons, or 0 */
+	int (*messageButton)(unsigned x, unsigned y, int buttons);
+};
+void GUIMenuSetSkin(const struct GUIMenuSkin*);
+
+/* What to draw on the other screen behind message boxes */
+void GUIMessageBoxSetBackground(struct GUIBackground*);
+/* Draws one frame with a notice and returns */
+void GUIShowStatus(struct GUIParams* params, const char* text, const char* detail, int percent);
+
 void GUIMenuStateInit(struct GUIMenuState*);
 void GUIMenuStateDeinit(struct GUIMenuState*);
 

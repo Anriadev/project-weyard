@@ -246,6 +246,9 @@ void ARMRunLoop(struct ARMCore* cpu) {
 			ThumbStep(cpu);
 		}
 	} else {
+		if ((uint32_t) cpu->gprs[ARM_PC] - WORD_SIZE_ARM - cpu->irqh.loopStart < cpu->irqh.loopBytes) {
+			cpu->irqh.loop(cpu, 0);
+		}
 		while (cpu->cycles < cpu->nextEvent) {
 			ARMStep(cpu);
 		}

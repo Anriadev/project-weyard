@@ -176,12 +176,9 @@ ATTRIBUTE_NOINLINE static void _additionS(struct ARMCore* cpu, int32_t m, int32_
 	cpu->cpsr.v = ARM_V_ADDITION(m, n, d);
 }
 
-ATTRIBUTE_NOINLINE static void _subtractionS(struct ARMCore* cpu, int32_t m, int32_t n, int32_t d) {
-	cpu->cpsr.flags = 0;
-	cpu->cpsr.n = ARM_SIGN(d);
-	cpu->cpsr.z = !d;
-	cpu->cpsr.c = ARM_BORROW_FROM(m, n, d);
-	cpu->cpsr.v = ARM_V_SUBTRACTION(m, n, d);
+static inline void _subtractionS(struct ARMCore* cpu, int32_t m, int32_t n, int32_t d) {
+	UNUSED(d);
+	_armFlagsSub(cpu, m, n);
 }
 
 ATTRIBUTE_NOINLINE static void _neutralS(struct ARMCore* cpu, int32_t d) {
@@ -196,6 +193,15 @@ ATTRIBUTE_NOINLINE static void _neutralS(struct ARMCore* cpu, int32_t d) {
 		_ARMReadCPSR(cpu); \
 	} else { \
 		_additionS(cpu, M, N, D); \
+	}
+
+/* Sin acarreo de entrada: D = M + N */
+#define ARM_PLAIN_ADDITION_S(M, N, D) \
+	if (rd == ARM_PC && _ARMModeHasSPSR(cpu->cpsr.priv)) { \
+		cpu->cpsr = cpu->spsr; \
+		_ARMReadCPSR(cpu); \
+	} else { \
+		_armFlagsAdd(cpu, M, N); \
 	}
 
 #define ARM_SUBTRACTION_S(M, N, D) \
@@ -468,7 +474,7 @@ ATTRIBUTE_NOINLINE static void _neutralS(struct ARMCore* cpu, int32_t d) {
 
 // Begin ALU definitions
 
-DEFINE_ALU_INSTRUCTION_ARM(ADD, ARM_ADDITION_S(n, cpu->shifterOperand, cpu->gprs[rd]),
+DEFINE_ALU_INSTRUCTION_ARM(ADD, ARM_PLAIN_ADDITION_S(n, cpu->shifterOperand, cpu->gprs[rd]),
 	cpu->gprs[rd] = n + cpu->shifterOperand;)
 
 DEFINE_ALU_INSTRUCTION_ARM(ADC, ARM_ADDITION_S(n, cpu->shifterOperand, cpu->gprs[rd]),
@@ -480,7 +486,7 @@ DEFINE_ALU_INSTRUCTION_ARM(AND, ARM_NEUTRAL_S(n, cpu->shifterOperand, cpu->gprs[
 DEFINE_ALU_INSTRUCTION_ARM(BIC, ARM_NEUTRAL_S(n, cpu->shifterOperand, cpu->gprs[rd]),
 	cpu->gprs[rd] = n & ~cpu->shifterOperand;)
 
-DEFINE_ALU_INSTRUCTION_S_ONLY_ARM(CMN, _additionS(cpu, n, cpu->shifterOperand, aluOut),
+DEFINE_ALU_INSTRUCTION_S_ONLY_ARM(CMN, UNUSED(aluOut); _armFlagsAdd(cpu, n, cpu->shifterOperand),
 	int32_t aluOut = n + cpu->shifterOperand;)
 
 DEFINE_ALU_INSTRUCTION_S_ONLY_ARM(CMP, _subtractionS(cpu, n, cpu->shifterOperand, aluOut),
@@ -629,11 +635,17 @@ DEFINE_INSTRUCTION_ARM(SWPB,
 
 // Begin branch definitions
 
-DEFINE_INSTRUCTION_ARM(B,
+static void _ARMInstructionB(struct ARMCore* cpu, uint32_t opcode) {
+	int currentCycles = ARM_PREFETCH_CYCLES;
 	int32_t offset = opcode << 8;
 	offset >>= 6;
 	cpu->gprs[ARM_PC] += offset;
-	currentCycles += ARMWritePC(cpu);)
+	currentCycles += ARMWritePC(cpu);
+	cpu->cycles += currentCycles;
+	if (offset < -WORD_SIZE_ARM && cpu->irqh.loop) {
+		cpu->irqh.loop(cpu, (-offset - WORD_SIZE_ARM) / WORD_SIZE_ARM);
+	}
+}
 
 DEFINE_INSTRUCTION_ARM(BL,
 	int32_t immediate = (opcode & 0x00FFFFFF) << 8;

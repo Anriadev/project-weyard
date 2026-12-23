@@ -135,6 +135,9 @@ void mGUIShowConfig(struct mGUIRunner* runner, struct GUIMenuItem* extra, size_t
 	};
 #endif
 #ifdef M_CORE_GB
+	/* Game Boy options are only listed for Game Boy games */
+	bool isGB = runner->core->platform(runner->core) == mPLATFORM_GB;
+	size_t before = GUIMenuItemListSize(&menu.items);
 	*GUIMenuItemListAppend(&menu.items) = (struct GUIMenuItem) {
 		.title = "Select GB BIOS path",
 		.data = GUI_V_S("gb.bios"),
@@ -159,6 +162,9 @@ void mGUIShowConfig(struct mGUIRunner* runner, struct GUIMenuItem* extra, size_t
 		paletteStates[i] = colorPresets[i].name;
 	}
 	palette->validStates = paletteStates;
+	if (!isGB) {
+		GUIMenuItemListResize(&menu.items, (ssize_t) before - (ssize_t) GUIMenuItemListSize(&menu.items));
+	}
 #endif
 	*GUIMenuItemListAppend(&menu.items) = (struct GUIMenuItem) {
 		.title = "Interframe blending",
@@ -183,6 +189,7 @@ void mGUIShowConfig(struct mGUIRunner* runner, struct GUIMenuItem* extra, size_t
 	};
 #endif
 #ifdef M_CORE_GB
+	before = GUIMenuItemListSize(&menu.items);
 	*GUIMenuItemListAppend(&menu.items) = (struct GUIMenuItem) {
 		.title = "Enable SGB features",
 		.data = GUI_V_S("sgb.model"),
@@ -217,6 +224,9 @@ void mGUIShowConfig(struct mGUIRunner* runner, struct GUIMenuItem* extra, size_t
 		},
 		.nStates = 2
 	};
+	if (!isGB) {
+		GUIMenuItemListResize(&menu.items, (ssize_t) before - (ssize_t) GUIMenuItemListSize(&menu.items));
+	}
 #endif
 	const char* mapNames[GUI_MAX_INPUTS + 1];
 	if (runner->keySources) {
