@@ -147,7 +147,11 @@ bool gsCoverLoad(void) {
 
 void gsCoverFree(void) {
 	int i;
-	C3D_FrameSync();
+	/* Al cerrar desde HOME, citro3d ya no cuenta refrescos: esperar uno seria para siempre.
+	 * Tampoco hace falta, porque al suspender ya espero a que acabara la GPU */
+	if (!aptShouldClose()) {
+		C3D_FrameSync();
+	}
 	if (stereo) {
 		gfxSet3D(false);
 		stereo = false;

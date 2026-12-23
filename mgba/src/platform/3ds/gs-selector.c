@@ -333,6 +333,9 @@ void gsSelectorRun(struct mGUIRunner* runner) {
 			_draw(runner, selected);
 			continue;
 		}
+		if (aptShouldClose()) {
+			break;
+		}
 		_scanAll(runner);
 		_loadArt();
 		hidScanInput();

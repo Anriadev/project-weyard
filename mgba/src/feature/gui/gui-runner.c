@@ -692,7 +692,8 @@ void mGUIRun(struct mGUIRunner* runner, const char* path) {
 		}
 		int frames = 0;
 		GUIPollInput(&runner->params, 0, &keys);
-		while (keys && frames < 30) {
+		// If the system asked us to close, there is no vblank to wait for and drawing would hang
+		while (keys && frames < 30 && (!runner->running || runner->running(runner))) {
 #ifdef __3DS__
 			if (!frames) {
 #endif
