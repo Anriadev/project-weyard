@@ -10,6 +10,12 @@
 
 It is a modified version of the [mGBA](https://mgba.io) emulator. The panel reads the running game's memory, so everything you see is what is happening in your save right now. When you change something, the app asks the game's own routines to do the work, so stats, classes and Psynergy stay correct.
 
+<p align="center">
+  <b>Install it straight from your console</b><br><br>
+  <img src="docs/images/qr.png" alt="QR code to install the latest version with FBI" width="230"><br>
+  <sub>In FBI, choose <b>Remote Install</b> → <b>Scan QR Code</b>. It always installs the <a href="../../releases/latest">latest version</a>.</sub>
+</p>
+
 > [!IMPORTANT]
 > **No game is included.** You need your own legally obtained ROMs. This repository contains no ROMs, saves or save states, and links to none. Portraits, icons, maps and names on the bottom screen are read from your ROM while you play.
 
@@ -149,8 +155,8 @@ The panel depends on the exact layout of these versions. Other languages are not
 
 You need a New Nintendo 3DS, New 3DS XL or New 2DS XL with custom firmware such as [Luma3DS](https://github.com/LumaTeam/Luma3DS).
 
-1. Download `ProjectWeyard.cia` from the [Releases](../../releases) page.
-2. Copy it to your SD card and install it with [FBI](https://github.com/Steveice10/FBI) or a similar title manager.
+1. In [FBI](https://github.com/Steveice10/FBI), choose **Remote Install** → **Scan QR Code** and scan the code at the top of this page. Your console needs to be connected to the internet.
+2. If you prefer to do it by hand, download `ProjectWeyard.cia` from the [Releases](../../releases/latest) page, copy it to your SD card and install it with FBI.
 3. Create a folder named `mGBA` at the root of the SD card and copy your own ROMs (`.gba`) into it.
 4. If you already have a save, put the `.sav` file next to the ROM with exactly the same name.
 5. Open Project Weyard from the HOME Menu and choose a game.
@@ -193,7 +199,7 @@ Comments in the panel's code are in Spanish.
 
 ## Project status
 
-- Developed for and played on a **New Nintendo 3DS XL**. The latest changes have so far been tested in the Azahar emulator only.
+- Developed for and tested on a **New Nintendo 3DS XL**.
 - The original 3DS and 2DS have not been tested and will probably be too slow.
 - Found a bug? Open an [issue](../../issues) with the game, its language, where you were and what you tapped. Please do not attach ROMs.
 

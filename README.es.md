@@ -10,6 +10,12 @@
 
 Es una versión modificada del emulador [mGBA](https://mgba.io). El panel lee la memoria del juego mientras se ejecuta, así que lo que ves es lo que está pasando en tu partida. Cuando cambias algo, la app pide a las rutinas del propio juego que lo hagan, y por eso las estadísticas, clases y Psinergias siempre quedan bien.
 
+<p align="center">
+  <b>Instálalo directamente desde tu consola</b><br><br>
+  <img src="docs/images/qr.png" alt="Código QR para instalar la última versión con FBI" width="230"><br>
+  <sub>En FBI, elige <b>Remote Install</b> → <b>Scan QR Code</b>. Siempre instala la <a href="../../releases/latest">última versión</a>.</sub>
+</p>
+
 > [!IMPORTANT]
 > **No incluye ningún juego.** Necesitas tus propias ROMs, obtenidas legalmente. Este repositorio no contiene ROMs, partidas ni estados guardados, ni enlaza a ellos. Los retratos, iconos, mapas y nombres de la pantalla de abajo se leen de tu ROM mientras juegas.
 
@@ -149,8 +155,8 @@ El panel depende de cómo están hechas exactamente estas versiones. Los demás 
 
 Necesitas una New Nintendo 3DS, New 3DS XL o New 2DS XL con custom firmware, como [Luma3DS](https://github.com/LumaTeam/Luma3DS).
 
-1. Descarga `ProjectWeyard.cia` desde la página de [Releases](../../releases).
-2. Cópialo a la tarjeta SD e instálalo con [FBI](https://github.com/Steveice10/FBI) o un gestor parecido.
+1. En [FBI](https://github.com/Steveice10/FBI), elige **Remote Install** → **Scan QR Code** y escanea el código del principio de esta página. La consola tiene que estar conectada a internet.
+2. Si prefieres hacerlo a mano, descarga `ProjectWeyard.cia` desde la página de [Releases](../../releases/latest), cópialo a la tarjeta SD e instálalo con FBI.
 3. Crea una carpeta llamada `mGBA` en la raíz de la SD y copia dentro tus propias ROMs (`.gba`).
 4. Si ya tienes una partida, pon el archivo `.sav` junto a la ROM y con el mismo nombre exacto.
 5. Abre Project Weyard desde el menú HOME y elige un juego.
@@ -191,7 +197,7 @@ Los dibujos, el modelo del cartel y la música se generan con los scripts de `to
 
 ## Estado del proyecto
 
-- Hecho para una **New Nintendo 3DS XL** y jugado en ella. Los últimos cambios solo se han probado, de momento, en el emulador Azahar.
+- Hecho para una **New Nintendo 3DS XL** y probado en ella.
 - No se ha probado en 3DS y 2DS originales, donde seguramente irá lento.
 - ¿Encontraste un fallo? Abre un [issue](../../issues) con el juego, su idioma, dónde estabas y qué tocaste. No adjuntes ROMs, por favor.
 
