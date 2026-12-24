@@ -6,7 +6,7 @@
 
 # Project Weyard
 
-**Project Weyard** es una app homebrew para New Nintendo 3DS que reúne en un solo lugar los dos Golden Sun de Game Boy Advance y convierte la pantalla de abajo en un panel táctil en tiempo real: mapa, grupo, Djinn, objetos, bestiario, cofres y más.
+**Project Weyard** es una app homebrew para New Nintendo 3DS que reúne en un solo lugar los dos Golden Sun de Game Boy Advance y convierte la pantalla de abajo en un panel táctil en tiempo real: mapa, grupo, Djinn, objetos, bestiario, cofres y más. También añade la [Torre de Weyard](#torre-de-weyard), un reto de 200 pisos con su propio grupo, tienda y recompensas.
 
 Es una versión modificada del emulador [mGBA](https://mgba.io). El panel lee la memoria del juego mientras se ejecuta, así que lo que ves es lo que está pasando en tu partida. Cuando cambias algo, la app pide a las rutinas del propio juego que lo hagan, y por eso las estadísticas, clases y Psinergias siempre quedan bien.
 
@@ -41,6 +41,48 @@ En todas las imágenes, el juego está arriba y la pantalla táctil abajo. Las c
 
 Elige cualquiera de los dos desde una misma pantalla de inicio, con portada propia, animada y en 3D estereoscópico. Si tienes un juego en los dos idiomas compatibles en la tarjeta SD, puedes cambiar entre ellos aquí.
 
+### Torre de Weyard
+
+Un reto nuevo dentro de La Edad Perdida: 200 pisos de combates, con un recibidor por el que caminar, tienda propia y un grupo que empieza de cero.
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="docs/images/tower.png" alt="Recibidor de la torre con los próximos pisos en la pantalla táctil"><br><sub>El recibidor y los próximos pisos</sub></td>
+    <td width="33%" align="center"><img src="docs/images/battle.png" alt="Combate en un piso de la torre"><br><sub>Un combate en el piso 51</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-reward.png" alt="Elegir una de tres recompensas"><br><sub>Elige recompensa tras cada jefe</sub></td>
+  </tr>
+</table>
+
+- **200 pisos, y más después.** Hay un jefe cada cinco pisos, con el Dragón Fusión en el 100 y el Dragón Mortal en el 200. A partir de ahí, la torre sigue hasta el piso 999.
+- **Enemigos de los dos juegos**, ajustados a cada piso. Algunos pisos tienen una regla especial: sin Djinn, sin Psinergia, enemigos más rápidos…
+- **Tu aventura está a salvo.** Los ocho personajes empiezan en el nivel 5 con equipo básico, y lo que ganas se queda en la torre. Al salir, tu partida está tal como la dejaste.
+- **El avance se guarda cada diez pisos.** Si caes, sigues desde ahí.
+- **Cosas nuevas**: 48 piezas de equipo y objetos, 24 Psinergias y 8 Djinn hechos para la torre, además de los originales.
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="docs/images/tower-shop.png" alt="Tienda de la torre"><br><sub>Gasta tus fragmentos</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-upgrade.png" alt="Mejorar equipo"><br><sub>Mejora tu equipo hasta +5</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-daily.png" alt="Página del reto diario"><br><sub>Un reto nuevo cada día</sub></td>
+  </tr>
+</table>
+
+- **Tienda y mejoras**: los combates dan fragmentos. Úsalos para comprar equipo o reforzar el que tienes.
+- **Reto diario**: un combate especial al día, que paga más por cada día seguido y da un premio cada siete.
+- **Modo difícil**: enemigos más duros, el doble de fragmentos y una medalla por jefe.
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="docs/images/tower-journal.png" alt="Diario de la torre"><br><sub>El diario de la torre</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-bosses.png" alt="Jefes vencidos con tiempos y medallas"><br><sub>Mejores tiempos y medallas</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-collection.png" alt="Colección de armas"><br><sub>423 piezas por reunir</sub></td>
+  </tr>
+</table>
+
+- **Diario**: bestiario, jefes con tus mejores tiempos, 24 logros y una colección que dice dónde sale cada pieza.
+
+Necesitas La Edad Perdida, en español o en inglés. Elige **Torre de Weyard** en la pantalla de inicio: se abre en cuanto se carga tu partida y puedes caminar.
+
 ### Mapa
 
 <table>
@@ -70,7 +112,7 @@ Elige cualquiera de los dos desde una misma pantalla de inicio, con portada prop
 - Lanza Psinergias desde la pantalla táctil y marca tus favoritas con la estrella para tenerlas a mano en el mapa.
 - Cura con objetos o Psinergias, con el mismo coste que en el menú del juego.
 - Toca el nombre de la clase para ver a cuáles puede llegar y qué Djinn necesita.
-- En combate, la pestaña enseña los PV, el estado y las debilidades de los enemigos, y las invocaciones listas. Toca un enemigo para ver sus datos.
+- En combate, la pestaña enseña a cada enemigo con su dibujo, PV, estado y debilidades, y las invocaciones listas. Toca un enemigo para ver sus datos.
 
 ### Djinn
 
@@ -101,12 +143,13 @@ Elige cualquiera de los dos desde una misma pantalla de inicio, con portada prop
 
 <table>
   <tr>
-    <td width="50%" align="center"><img src="docs/images/guide.png" alt="Menú de la guía"><br><sub>Guía</sub></td>
-    <td width="50%" align="center"><img src="docs/images/bestiary.png" alt="Ficha del bestiario"><br><sub>Ficha del bestiario</sub></td>
+    <td width="33%" align="center"><img src="docs/images/guide.png" alt="Menú de la guía"><br><sub>Guía</sub></td>
+    <td width="33%" align="center"><img src="docs/images/bestiary-list.png" alt="Lista del bestiario con el dibujo de cada enemigo"><br><sub>Bestiario</sub></td>
+    <td width="33%" align="center"><img src="docs/images/bestiary.png" alt="Ficha del bestiario"><br><sub>Ficha del bestiario</sub></td>
   </tr>
 </table>
 
-- **Bestiario**: los enemigos derrotados, con estadísticas, resistencias, botín y ataques.
+- **Bestiario**: los enemigos derrotados, con su dibujo de combate, estadísticas, resistencias, botín y ataques.
 - **Cofres**: lo que queda en cada lugar.
 - **Djinn que faltan**: una pista corta de dónde está cada uno.
 - **Invocaciones**: los Djinn que pide cada una.
@@ -190,9 +233,10 @@ Los dibujos, el modelo del cartel y la música se generan con los scripts de `to
 | Ruta | Contenido |
 |---|---|
 | `mgba/` | Código de mGBA, a partir del commit [`568c431e`](https://github.com/mgba-emu/mgba/commit/568c431e0dbd32c1a1ef24230a423d6414178195), con nuestros cambios. No incluye su batería de pruebas `cinema`. |
-| `mgba/src/platform/3ds/gs-*` | El panel, la pantalla de inicio y la portada. |
+| `mgba/src/platform/3ds/gs-*` | El panel, la pantalla de inicio, la portada y la Torre de Weyard (`gs-tower*`, `gs-gear.c`). |
 | `mgba/src/gba/gs-mixer.c` | Acelera la mezcla de sonido de los juegos. |
-| `tools/` | Generadores del icono, el cartel, la música y la portada. |
+| `tools/portada/` | Generadores del icono, el cartel, la música y la portada. |
+| `tools/torre/` | Pisos, equipo y guiones de la torre. |
 | `docs/RAM_MAP.md` | Notas sobre la memoria de los dos juegos. |
 
 ## Estado del proyecto
@@ -211,7 +255,7 @@ No existiría sin el trabajo de otras personas:
 - **[devkitPro](https://devkitpro.org)**, libctru y citro3d: herramientas y bibliotecas para homebrew de 3DS.
 - **[makerom](https://github.com/3DSGuy/Project_CTR)**, de 3DSGuy y colaboradores: crea el `.cia`.
 - **[gstla_emotracker_pack](https://github.com/Karanum/gstla_emotracker_pack)**, de Karanum: direcciones de memoria de La Edad Perdida.
-- **[Alchemy](https://github.com/PascalPixel/alchemy)**, de PascalPixel: estructura de los datos de los personajes.
+- **[Alchemy](https://github.com/PascalPixel/alchemy)**, de PascalPixel: estructura de los datos de los personajes y funcionamiento de los combates y escenas.
 - **StrategyWiki** y **Golden Sun Syndicate**: referencias para comprobar dónde está cada Djinn. Las pistas de la app están escritas con nuestras propias palabras.
 - **[Azahar](https://github.com/azahar-emu/azahar)**: el emulador de 3DS usado en las pruebas.
 - **Camelot Software Planning** y **Nintendo**: creadores de Golden Sun.

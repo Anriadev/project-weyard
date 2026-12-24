@@ -25,6 +25,7 @@
 #include "gs-lang.h"
 #include "gs-region.h"
 #include "gs-text.h"
+#include "gs-tower.h"
 #include "gs-ui.h"
 
 #include <stdio.h>
@@ -94,6 +95,7 @@ enum {
 	NOTE_TRANSFER_CONFIRM,
 	NOTE_TRANSFERRED,
 	NOTE_TRANSFER_FAILED,
+	NOTE_TOWER,
 };
 
 static const char* const notes[] = {
@@ -109,6 +111,7 @@ static const char* const notes[] = {
 	[NOTE_TRANSFER_CONFIRM] = "Guarda antes, por si acaso. Toca otra vez",
 	[NOTE_TRANSFERRED] = "Hecho. Guarda la partida en el juego",
 	[NOTE_TRANSFER_FAILED] = "Ahora no se puede. Prueba caminando",
+	[NOTE_TOWER] = "Sal antes de la torre",
 };
 
 static bool enabled = false;
@@ -199,6 +202,12 @@ void gsShortcutsLoadGame(struct mCore* core, int game, unsigned spellNames, cons
 	}
 }
 
+void gsSpellsReload(int game, const u8* rom, size_t romSize) {
+	if (enabled && nameBase) {
+		_readSpells(game, rom, romSize);
+	}
+}
+
 static void _endCast(struct mCore* core) {
 	if (castFrame) {
 		core->rawWrite16(core, EWRAM + stateBase + STATE_SHORTCUT, -1, oldShortcut);
@@ -252,7 +261,9 @@ uint16_t gsShortcutsInput(struct mCore* core, uint16_t keys) {
 		_endCast(core);
 		wantCast = 0;
 	}
-	if (asked == SLOTS_SAVE) {
+	if (asked == SLOTS_SAVE && gsTowerInside()) {
+		_notice(NOTE_TOWER);
+	} else if (asked == SLOTS_SAVE) {
 		_notice(gsSlotsSave(core, slot) ? NOTE_SAVED : NOTE_SAVE_FAILED);
 	}
 	if (asked == SLOTS_LOAD) {
@@ -260,6 +271,7 @@ uint16_t gsShortcutsInput(struct mCore* core, uint16_t keys) {
 		gsItemsCancel();
 		gsHealCancel();
 		gsTransferCancel();
+		gsTowerCancel();
 		bool done = gsSlotsLoad(core, slot);
 		if (done) {
 			gsSlotsShow(SLOTS_CLOSED);
@@ -277,6 +289,7 @@ uint16_t gsShortcutsInput(struct mCore* core, uint16_t keys) {
 		gsItemsCancel();
 		gsHealCancel();
 		gsTransferCancel();
+		gsTowerCancel();
 	}
 
 	if (!castFrame && !wantCast) {
@@ -284,6 +297,9 @@ uint16_t gsShortcutsInput(struct mCore* core, uint16_t keys) {
 		if (done) {
 			_notice(done > 0 ? NOTE_TRANSFERRED : NOTE_TRANSFER_FAILED);
 		}
+	}
+	if (gsTowerInside()) {
+		wantCast = 0;
 	}
 	if (wantCast && !castFrame) {
 		size_t size = 0;

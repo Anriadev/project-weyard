@@ -36,6 +36,7 @@
 #include "gs-panel.h"
 #include "gs-shortcuts.h"
 #include "gs-selector.h"
+#include "gs-tower.h"
 #include "gs-ui.h"
 
 #include <3ds.h>
@@ -481,6 +482,7 @@ static void _gameLoaded(struct mGUIRunner* runner) {
 	gsPanelLoadGame(runner->core);
 	gsFavoritesLoad(&runner->config);
 	gsChestsLoad(&runner->config);
+	gsTowerLoad(&runner->config);
 
 	if (hasSound != NO_SOUND) {
 		audioPos = 0;
@@ -539,6 +541,15 @@ static void _gameLoaded(struct mGUIRunner* runner) {
 	if (mCoreConfigGetIntValue(&runner->config, "sgb.borderCrop", &fakeBool)) {
 		sgbCrop = fakeBool;
 	}
+}
+
+/* Se cierra el juego: lo que se guarde ahora tiene que ser la partida, no la torre */
+static void _gameUnloaded(struct mGUIRunner* runner);
+static void _gameClosed(struct mGUIRunner* runner) {
+	gsTowerClose(runner->core);
+	gsTowerSave(&runner->config);
+	runner->holdAutosave = false;
+	_gameUnloaded(runner);
 }
 
 static void _gameUnloaded(struct mGUIRunner* runner) {
@@ -865,9 +876,13 @@ static uint16_t _pollGameInput(struct mGUIRunner* runner) {
 		gsItemsRun(runner->core);
 		gsHealRun(runner->core);
 	}
+	keys = gsTowerRun(runner->core, keys);
 	keys = gsShortcutsInput(runner->core, keys);
 	gsFavoritesSave(&runner->config);
 	gsChestsSave(&runner->config);
+	gsTowerSave(&runner->config);
+	// Lo de dentro de la torre no es la partida: que no la pise el guardado automatico
+	runner->holdAutosave = gsTowerInside();
 	if (screenMode >= SM_PA_TOP) {
 		unsigned mode = SM_PA_TOP + gsShortcutsScreen(screenMode - SM_PA_TOP);
 		if (mode != screenMode) {
@@ -1296,7 +1311,7 @@ int main(int argc, char* argv[]) {
 		.setup = _setup,
 		.teardown = NULL,
 		.gameLoaded = _gameOpened,
-		.gameUnloaded = _gameUnloaded,
+		.gameUnloaded = _gameClosed,
 		.prepareForFrame = _prepareForFrame,
 		.drawFrame = _drawFrame,
 		.drawScreenshot = _drawScreenshot,

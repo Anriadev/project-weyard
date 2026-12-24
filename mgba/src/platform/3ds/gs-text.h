@@ -20,4 +20,15 @@ bool gsTextRead(unsigned message, char* out, size_t outSize);
 /* Nombre guardado por el juego, de un byte por letra, en UTF-8 */
 void gsTextName(const uint8_t* name, size_t length, char* out, size_t outSize);
 
+/* Cambia textos de la ROM cargada por otros. Todos los de changes tienen que ser del mismo grupo de 256,
+ * que se copia entero en to, un hueco libre de la ROM. Un byte por letra, como en los juegos.
+ * Devuelve los bytes ocupados, o 0 si no se pudo; entonces nada ha cambiado para el juego. */
+struct GsTextChange {
+	unsigned message;
+	const char* text;
+};
+size_t gsTextReplace(uint8_t* rom, uint32_t to, size_t room, const struct GsTextChange* changes, int count);
+/* Donde esta el par de punteros de su grupo, por si se quiere volver a los textos de antes */
+uint32_t gsTextBank(unsigned message);
+
 #endif

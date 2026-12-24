@@ -190,7 +190,7 @@ static uint8_t _readLux(struct GBALuminanceSource* lux) {
 static void _tryAutosave(struct mGUIRunner* runner) {
 	int autosave = false;
 	mCoreConfigGetIntValue(&runner->config, "autosave", &autosave);
-	if (!autosave) {
+	if (!autosave || runner->holdAutosave) {
 		return;
 	}
 
@@ -669,6 +669,10 @@ void mGUIRun(struct mGUIRunner* runner, const char* path) {
 				runner->core->reset(runner->core);
 				break;
 			case RUNNER_SAVE_STATE:
+				if (runner->holdAutosave) {
+					GUIShowMessageBox(&runner->params, GUI_MESSAGE_BOX_OK, 240, "Leave the tower first");
+					break;
+				}
 				// If we are saving state, then the screenshot stored for the state previously should no longer be considered up-to-date.
 				// Therefore, mark it as stale so that at draw time we load the new save state's screenshot.
 				((struct mGUIBackground*) stateSaveMenu.background)->screenshotId |= SCREENSHOT_INVALID;

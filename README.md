@@ -6,7 +6,7 @@
 
 # Project Weyard
 
-**Project Weyard** is a homebrew app for the New Nintendo 3DS that brings the two Golden Sun games for Game Boy Advance together in one place and turns the bottom screen into a live, touch-driven companion: map, party, Djinn, items, bestiary, treasure tracker and more.
+**Project Weyard** is a homebrew app for the New Nintendo 3DS that brings the two Golden Sun games for Game Boy Advance together in one place and turns the bottom screen into a live, touch-driven companion: map, party, Djinn, items, bestiary, treasure tracker and more. It also adds the [Tower of Weyard](#tower-of-weyard), a 200-floor battle challenge with its own party, shop and rewards.
 
 It is a modified version of the [mGBA](https://mgba.io) emulator. The panel reads the running game's memory, so everything you see is what is happening in your save right now. When you change something, the app asks the game's own routines to do the work, so stats, classes and Psynergy stay correct.
 
@@ -41,6 +41,48 @@ In every picture, the game is on top and the touch screen is below.
 
 Pick either game from a single start screen with an original animated cover and stereoscopic 3D. If you have a game in both supported languages on your SD card, you can switch between them here.
 
+### Tower of Weyard
+
+A new challenge built inside The Lost Age: 200 floors of battles, with a hall to walk around, its own shop and a party that starts from scratch.
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="docs/images/tower.png" alt="Tower hall with the next floors on the touch screen"><br><sub>The hall and the floors ahead</sub></td>
+    <td width="33%" align="center"><img src="docs/images/battle.png" alt="Battle on a tower floor"><br><sub>A fight on floor 51</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-reward.png" alt="Choosing one of three rewards"><br><sub>Pick a reward after each boss</sub></td>
+  </tr>
+</table>
+
+- **200 floors, and more after that.** There is a boss every five floors, with the Fusion Dragon on floor 100 and the Doom Dragon on floor 200. Past them, the tower goes on up to floor 999.
+- **Enemies from both games**, scaled to each floor. Some floors have a special rule, such as no Djinn, no Psynergy or faster enemies.
+- **Your adventure is safe.** All eight characters start at level 5 with basic gear, and what you earn stays in the tower. When you leave, your own game is exactly as you left it.
+- **Progress is saved every ten floors.** If you fall, you go on from there.
+- **New things to find**: 48 pieces of gear and items, 24 Psynergies and 8 Djinn made for the tower, on top of the originals.
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="docs/images/tower-shop.png" alt="Tower shop"><br><sub>Spend your shards</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-upgrade.png" alt="Upgrading gear"><br><sub>Upgrade gear up to +5</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-daily.png" alt="Daily challenge page"><br><sub>A new challenge every day</sub></td>
+  </tr>
+</table>
+
+- **Shop and upgrades**: fights pay in shards. Use them to buy gear or make what you have stronger.
+- **Daily challenge**: one special fight a day, with better pay for each day in a row and a prize every seven.
+- **Hard mode**: tougher enemies, double shards and a medal for each boss.
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="docs/images/tower-journal.png" alt="Tower journal"><br><sub>The tower journal</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-bosses.png" alt="Beaten bosses with times and medals"><br><sub>Best times and medals</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-collection.png" alt="Collection of weapons"><br><sub>423 pieces to collect</sub></td>
+  </tr>
+</table>
+
+- **Journal**: a bestiary, the bosses with your best times, 24 feats and a collection that tells you where to get each piece.
+
+You need The Lost Age, in English or Spanish. Choose **Tower of Weyard** on the start screen: it opens once your game has loaded and you can walk.
+
 ### Map
 
 <table>
@@ -70,7 +112,7 @@ Pick either game from a single start screen with an original animated cover and 
 - Launch Psynergy from the touch screen, and star your favorites to keep them in a quick bar on the map.
 - Heal with items or Psynergy, at the same cost as in the game's own menu.
 - Tap the class name to see which classes a character can reach and the Djinn each one needs.
-- In battle, the tab shows enemy HP, status and weaknesses, plus the summons you have ready. Tap an enemy for its details.
+- In battle, the tab shows each enemy with its picture, HP, status and weaknesses, plus the summons you have ready. Tap an enemy for its details.
 
 ### Djinn
 
@@ -101,12 +143,13 @@ Pick either game from a single start screen with an original animated cover and 
 
 <table>
   <tr>
-    <td width="50%" align="center"><img src="docs/images/guide.png" alt="Guide menu"><br><sub>Guide</sub></td>
-    <td width="50%" align="center"><img src="docs/images/bestiary.png" alt="Bestiary entry"><br><sub>Bestiary entry</sub></td>
+    <td width="33%" align="center"><img src="docs/images/guide.png" alt="Guide menu"><br><sub>Guide</sub></td>
+    <td width="33%" align="center"><img src="docs/images/bestiary-list.png" alt="Bestiary list with a picture of each enemy"><br><sub>Bestiary</sub></td>
+    <td width="33%" align="center"><img src="docs/images/bestiary.png" alt="Bestiary entry"><br><sub>Bestiary entry</sub></td>
   </tr>
 </table>
 
-- **Bestiary**: the enemies you have defeated, with stats, resistances, drops and attacks.
+- **Bestiary**: the enemies you have defeated, with their battle sprite, stats, resistances, drops and attacks.
 - **Chests**: what is left in each place.
 - **Missing Djinn**: a short hint on where to find each one.
 - **Summons**: the Djinn each one needs.
@@ -190,9 +233,10 @@ The artwork, banner model and music are generated by the scripts in `tools/porta
 | Path | Contents |
 |---|---|
 | `mgba/` | mGBA source, based on commit [`568c431e`](https://github.com/mgba-emu/mgba/commit/568c431e0dbd32c1a1ef24230a423d6414178195), with our changes. Its `cinema` test suite is left out. |
-| `mgba/src/platform/3ds/gs-*` | The companion panel, start screen and cover. |
+| `mgba/src/platform/3ds/gs-*` | The companion panel, start screen, cover and the Tower of Weyard (`gs-tower*`, `gs-gear.c`). |
 | `mgba/src/gba/gs-mixer.c` | Speeds up the games' audio mixing. |
-| `tools/` | Icon, banner, music and cover generators. |
+| `tools/portada/` | Icon, banner, music and cover generators. |
+| `tools/torre/` | Tower floors, gear and hall scripts. |
 | `docs/RAM_MAP.md` | Notes on the memory layout of both games (in Spanish). |
 
 Comments in the panel's code are in Spanish.
@@ -213,7 +257,7 @@ It would not exist without the work of others:
 - **[devkitPro](https://devkitpro.org)**, libctru and citro3d: the toolchain and libraries for 3DS homebrew.
 - **[makerom](https://github.com/3DSGuy/Project_CTR)** by 3DSGuy and contributors: builds the `.cia`.
 - **[gstla_emotracker_pack](https://github.com/Karanum/gstla_emotracker_pack)** by Karanum: memory addresses for The Lost Age.
-- **[Alchemy](https://github.com/PascalPixel/alchemy)** by PascalPixel: character data layout.
+- **[Alchemy](https://github.com/PascalPixel/alchemy)** by PascalPixel: character data layout, and how the game runs battles and scenes.
 - **StrategyWiki** and **Golden Sun Syndicate**: references used to check Djinn locations. The hints in the app are written in our own words.
 - **[Azahar](https://github.com/azahar-emu/azahar)**: the 3DS emulator used for testing.
 - **Camelot Software Planning** and **Nintendo**: creators of Golden Sun.

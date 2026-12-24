@@ -7,6 +7,7 @@
 
 #include "gs-faces.h"
 #include "gs-mapdata.h"
+#include "gs-gear.h"
 #include "gs-region.h"
 
 #include <stdlib.h>
@@ -44,14 +45,15 @@ static const struct Place {
 	uint32_t sprites; /* recurso de cada dibujo comprimido */
 	uint32_t shapes; /* medidas de cada dibujo */
 	uint32_t dyes; /* cinco cambios de color */
+	uint32_t itemsAt; /* donde el juego guarda la direccion de los iconos: la torre anade los suyos */
 } places[2][2] = {
 	{
-		{ 0x779C, 0x3213B0, 0x32224, 0x29EE4, 255, 0x2DE88, 160, 0x320000, 240, 241, 256, 0x19BB04, 0x319CB0, 0xC7420, 0x12FA0, 0x185024, 0x92B8 },
-		{ 0x17B10, 0x682410, 0x5A4E0, 0x4EB58, 370, 0x54A14, 260, 0x680000, 470, 471, 224, 0x307D94, 0x311B10, 0x130D0C, 0x2E91C, 0x300000, 0x203A8 },
+		{ 0x779C, 0x3213B0, 0x32224, 0x29EE4, 255, 0x2DE88, 160, 0x320000, 240, 241, 256, 0x19BB04, 0x319CB0, 0xC7420, 0x12FA0, 0x185024, 0x92B8, 0 },
+		{ 0x17B10, 0x682410, 0x5A4E0, 0x4EB58, 370, 0x54A14, 260, 0x680000, 470, 471, 224, 0x307D94, 0x311B10, 0x130D0C, 0x2E91C, 0x300000, 0x203A8, 0x3D4CC },
 	},
 	{
-		{ 0x77FC, 0x322BB0, 0x314B4, 0x290A4, 255, 0x2D048, 160, 0x321800, 240, 241, 256, 0x19E304, 0x31C4B0, 0xCB438, 0x127A0, 0x187824, 0x8AB8 },
-		{ 0x17B3C, 0x682410, 0x5A760, 0x4ED4C, 370, 0x54C08, 260, 0x680000, 470, 471, 224, 0x307D94, 0x311B10, 0x130D24, 0x2E91C, 0x300000, 0x203A8 },
+		{ 0x77FC, 0x322BB0, 0x314B4, 0x290A4, 255, 0x2D048, 160, 0x321800, 240, 241, 256, 0x19E304, 0x31C4B0, 0xCB438, 0x127A0, 0x187824, 0x8AB8, 0 },
+		{ 0x17B3C, 0x682410, 0x5A760, 0x4ED4C, 370, 0x54C08, 260, 0x680000, 470, 471, 224, 0x307D94, 0x311B10, 0x130D24, 0x2E91C, 0x300000, 0x203A8, 0x3D52C },
 	},
 };
 
@@ -111,7 +113,7 @@ int gsSkinLarge(const uint8_t* rom, int game, int code, uint16_t rows[GS_LARGE_R
 }
 
 int gsSkinItems(int game) {
-	return places[0][game - 1].itemCount;
+	return places[0][game - 1].itemCount + (game == 2 ? GS_GEAR : 0);
 }
 
 int gsSkinSpells(int game) {
@@ -135,7 +137,16 @@ static bool _icon(const uint8_t* rom, size_t size, const struct Place* p, uint32
 
 bool gsSkinItem(const uint8_t* rom, size_t size, int game, int icon, GsSkinPut put, void* context) {
 	const struct Place* p = _place(rom, game);
-	return icon >= 0 && icon < p->itemCount && _icon(rom, size, p, p->items, icon, put, context);
+	uint32_t table = p->items;
+	int count = p->itemCount;
+	if (p->itemsAt) {
+		uint32_t moved = _r32(rom + p->itemsAt) - 0x08000000;
+		if (moved != table && moved < size - (count + GS_GEAR) * 4) {
+			table = moved;
+			count += GS_GEAR;
+		}
+	}
+	return icon >= 0 && icon < count && _icon(rom, size, p, table, icon, put, context);
 }
 
 bool gsSkinSpell(const uint8_t* rom, size_t size, int game, int icon, GsSkinPut put, void* context) {
@@ -294,6 +305,10 @@ static bool _enemyPart(const uint8_t* rom, size_t size, const struct Place* p, i
 		}
 	}
 	return ok;
+}
+
+bool gsSkinEnemyDrawn(const uint8_t* rom, int game, int enemy) {
+	return _r16(rom + _place(rom, game)->enemies + enemy * 8) != 0;
 }
 
 bool gsSkinEnemy(const uint8_t* rom, size_t size, int game, int enemy, GsSkinPut put, void* context) {

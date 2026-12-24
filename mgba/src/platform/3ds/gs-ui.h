@@ -62,19 +62,33 @@ void gsUiBar(int x, int y, int w, int value, int max);
 void gsUiCommand(enum GsCommand command, int x, int y, bool bright);
 void gsUiItem(unsigned icon, int x, int y);
 void gsUiSpell(unsigned icon, int x, int y, bool bright);
+/* Al doble de su tamaño, 32 x 32 */
+void gsUiItemBig(unsigned icon, int x, int y);
+void gsUiSpellBig(unsigned icon, int x, int y);
+/* Apagado, si bright es false */
+void gsUiItemDim(unsigned icon, int x, int y, bool bright);
+/* Solo la sombra */
+void gsUiItemShadow(unsigned icon, int x, int y);
+void gsUiSpellShadow(unsigned icon, int x, int y);
+/* Boton con un icono del menu a la izquierda del texto */
+void gsUiIconButton(struct GUIFont* font, int x, int y, int w, int h, enum GsButton state, enum GsCommand icon, const char* text);
 void gsUiOrb(int element, enum GsOrb kind, int x, int y);
 /* La E de equipado, para la esquina de un icono */
 void gsUiEquipped(int x, int y);
 /* Donde esta el grupo: la cara de Isaac (0) o de Felix (1), centrada ahi. Apagada, donde estuvo. */
 void gsUiHead(int hero, int x, int y, bool strong);
 /* Tesoro sin coger, centrado ahi */
-/* Dibujo de combate de un enemigo, en GS_ENEMY_W x GS_ENEMY_H. Guarda el ultimo; no hace nada si no hay. */
-void gsUiEnemy(const u8* rom, size_t size, int game, int enemy, int x, int y);
 void gsUiGem(int x, int y);
+/* Dibujo de combate de un enemigo, de pie en el centro del hueco y encogido si no cabe; dark: solo su
+ * sombra. Se guardan los GS_UI_ENEMIES ultimos: en una pantalla no puede haber mas. */
+#define GS_UI_ENEMIES 16
+void gsUiEnemy(const u8* rom, size_t size, int game, int enemy, int x, int y, int w, int h, bool dark);
 /* Flecha de pagina anterior o siguiente */
 void gsUiArrow(int x, int y, bool right);
 /* side menor de 32: el centro del retrato, sin encogerlo */
 void gsUiFace(struct GUIFont* font, int id, int x, int y, int side);
+/* El retrato entero, encogido */
+void gsUiFaceSmall(struct GUIFont* font, int id, int x, int y, int side);
 
 /* Textura de 16 bits por punto: x, y contados desde arriba a la izquierda */
 void gsUiTexel(C3D_Tex* tex, int x, int y, u16 color);

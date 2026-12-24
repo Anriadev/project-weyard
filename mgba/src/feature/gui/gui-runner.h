@@ -67,6 +67,7 @@ struct mGUIRunner {
 #ifndef DISABLE_THREADING
 	struct mGUIAutosaveContext autosave;
 #endif
+	bool holdAutosave;
 
 	struct mInputMap guiKeys;
 	struct mCoreConfig config;

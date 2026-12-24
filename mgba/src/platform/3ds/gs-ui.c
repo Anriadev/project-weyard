@@ -23,7 +23,7 @@
 
 /* Reparto de la textura */
 #define ICONS_ROW 32
-#define SPELLS_AT 384
+#define SPELLS_AT 410 /* detras de los 370 objetos del segundo juego y los 40 de la torre */
 #define ICONS_MAX 672
 #define COMMANDS_Y 338
 #define SMALL_Y 364
@@ -35,9 +35,14 @@
 #define PIECES_Y 468
 #define FACES_Y 480 /* 8 retratos de 32 x 32 desde aqui */
 
-/* El enemigo, partido en su mitad de arriba y la de abajo: es el hueco que queda junto a los retratos */
-#define ENEMY_X 256
-#define ENEMY_HALF (GS_ENEMY_H / 2)
+/* Los iconos de menu que ya no caben en su fila van junto a los retratos */
+#define COMMANDS_FIT 13
+#define COMMAND_U(I) ((I) < COMMANDS_FIT ? (I) * GS_COMMAND_SIDE : 256 + ((I) - COMMANDS_FIT) * GS_COMMAND_SIDE)
+#define COMMAND_V(I) ((I) < COMMANDS_FIT ? COMMANDS_Y : FACES_Y)
+
+/* Los enemigos, en otra textura: dos columnas de ocho */
+#define ENEMIES_W 256
+#define ENEMIES_H 512
 
 /* Piezas propias */
 #define WHITE_X 0
@@ -45,7 +50,7 @@
 #define ORB_X(E, K) (10 + ((K) == ORB_NONE ? 8 : (K) * 4 + (E)) * 11)
 #define EQUIPPED_X 112
 #define DRAWN_SIDE 17
-#define HEAD_X(I) (300 + (I) * (GS_HEAD_SIDE + 1))
+#define HEAD_X(I) (313 + (I) * (GS_HEAD_SIDE + 1))
 #define GEM_X HEAD_X(2)
 #define ARROW_X(R) (150 + (R) * 10)
 
@@ -55,8 +60,15 @@ static bool skinned = false;
 static bool gemKnown = false;
 static u32 iconKnown[(ICONS_MAX + 31) / 32];
 static u8 faceKnown;
-static int enemyShown = -1;
-static bool enemyKnown;
+static C3D_Tex enemies;
+static bool enemiesReady = false;
+static struct {
+	int enemy; /* -1: libre */
+	unsigned used; /* cuando se dibujo por ultima vez */
+	bool known;
+	u8 left, top, w, h; /* lo que ocupa de verdad */
+} slots[GS_UI_ENEMIES];
+static unsigned ticks;
 static u8 smallWidth[SMALL_COUNT];
 static u8 largeWidth[LARGE_COUNT];
 
@@ -72,7 +84,8 @@ static const struct {
 };
 
 static const enum GsCommand commands[] = { CMD_STATUS, CMD_DJINN, CMD_ITEM, CMD_ROUTE, CMD_SAVE, CMD_CONTINUE, CMD_FAST, CMD_PSYNERGY, CMD_SCREEN,
-	CMD_GUIDE, CMD_MONSTER, CMD_SUMMON };
+	CMD_GUIDE, CMD_MONSTER, CMD_SUMMON, CMD_FIGHT,
+	CMD_COINS, CMD_LEAVE };
 #define COMMAND_COUNT (sizeof(commands) / sizeof(*commands))
 
 void gsUiTexel(C3D_Tex* tex, int x, int y, u16 color) {
@@ -204,17 +217,26 @@ static void _pieces(void) {
 	_piece(ARROW_X(1), 0, right, 9, white);
 }
 
+static void _forgetEnemies(void) {
+	int i;
+	for (i = 0; i < GS_UI_ENEMIES; ++i) {
+		slots[i].enemy = -1;
+		slots[i].used = 0;
+	}
+}
+
 bool gsUiInit(void) {
 	if (!C3D_TexInit(&atlas, SIDE, SIDE, GPU_RGBA5551)) {
 		return false;
 	}
-	C3D_TexSetFilter(&atlas, GPU_NEAREST, GPU_NEAREST);
+	/* Solo se mezclan los puntos de lo que se encoge: los retratos pequeños */
+	C3D_TexSetFilter(&atlas, GPU_NEAREST, GPU_LINEAR);
 	memset(atlas.data, 0, atlas.size);
 	_pieces();
 	C3D_TexFlush(&atlas);
 	skinned = false;
 	faceKnown = 0;
-	enemyShown = -1;
+	_forgetEnemies();
 	ready = true;
 	return true;
 }
@@ -222,6 +244,10 @@ bool gsUiInit(void) {
 void gsUiDeinit(void) {
 	if (ready) {
 		C3D_TexDelete(&atlas);
+		if (enemiesReady) {
+			C3D_TexDelete(&enemies);
+			enemiesReady = false;
+		}
 		ready = false;
 		skinned = false;
 	}
@@ -376,17 +402,17 @@ void gsUiLoadGame(int game, const u8* rom, size_t size, bool menus) {
 		/* La pantalla inicial no los toca, para que sigan ahi al reabrir el mismo juego */
 		memset(iconKnown, 0, sizeof(iconKnown));
 		faceKnown = 0;
-		enemyShown = -1;
+		_forgetEnemies();
 	}
 	skinned = gsSkinCheck(rom, size, game);
 	gemKnown = false;
 	if (skinned) {
 		_loadSmall(rom, game);
 		_loadLarge(rom, game);
-		_wipe(0, COMMANDS_Y, COMMAND_COUNT * GS_COMMAND_SIDE, GS_COMMAND_SIDE);
 		for (i = 0; i < COMMAND_COUNT; ++i) {
-			corner.x = i * GS_COMMAND_SIDE;
-			corner.y = COMMANDS_Y;
+			corner.x = COMMAND_U(i);
+			corner.y = COMMAND_V(i);
+			_wipe(corner.x, corner.y, GS_COMMAND_SIDE, GS_COMMAND_SIDE);
 			gsSkinCommand(rom, size, game, commands[i], _put, &corner);
 		}
 	}
@@ -546,25 +572,61 @@ void gsUiCommand(enum GsCommand command, int x, int y, bool bright) {
 	unsigned i;
 	for (i = 0; skinned && i < COMMAND_COUNT; ++i) {
 		if (commands[i] == command) {
-			_part(bright ? 0xFFFFFFFF : 0xFF9C9C9C, x, y, GS_COMMAND_SIDE, GS_COMMAND_SIDE, i * GS_COMMAND_SIDE, COMMANDS_Y);
+			_part(bright ? 0xFFFFFFFF : 0xFF9C9C9C, x, y, GS_COMMAND_SIDE, GS_COMMAND_SIDE, COMMAND_U(i), COMMAND_V(i));
 		}
 	}
 }
 
-static void _icon(unsigned i, int x, int y, bool bright) {
-	if (i < ICONS_MAX && (iconKnown[i >> 5] & (1u << (i & 31)))) {
-		_part(bright ? 0xFFFFFFFF : 0xFF8C8C8C, x, y, GS_ICON_SIDE, GS_ICON_SIDE, (i % ICONS_ROW) * GS_ICON_SIDE, i / ICONS_ROW * GS_ICON_SIDE);
+void gsUiIconButton(struct GUIFont* font, int x, int y, int w, int h, enum GsButton state, enum GsCommand icon, const char* text) {
+	int room = w - GS_COMMAND_SIDE - 16;
+	gsUiPanel(x, y, w, h, state);
+	gsUiCommand(icon, x + 6, y + (h - GS_COMMAND_SIDE) / 2, state != BTN_OFF);
+	gsUiText(font, x + 11 + GS_COMMAND_SIDE + room / 2, y + h / 2 + 5, GUI_ALIGN_HCENTER, state == BTN_OFF ? COL_OFF : COL_TEXT, "%s", text);
+}
+
+static void _iconIn(unsigned i, int x, int y, int scale, u32 color) {
+	if (ready && i < ICONS_MAX && (iconKnown[i >> 5] & (1u << (i & 31)))) {
+		ctrActivateTexture(&atlas);
+		ctrAddRectEx(color, x, y, GS_ICON_SIDE * scale, GS_ICON_SIDE * scale, (i % ICONS_ROW) * GS_ICON_SIDE, i / ICONS_ROW * GS_ICON_SIDE, GS_ICON_SIDE, GS_ICON_SIDE, 0);
+	}
+}
+
+static void _icon(unsigned i, int x, int y, int scale, bool bright) {
+	_iconIn(i, x, y, scale, bright ? 0xFFFFFFFF : 0xFF8C8C8C);
+}
+
+void gsUiItemShadow(unsigned icon, int x, int y) {
+	if (icon < SPELLS_AT) {
+		_iconIn(icon, x, y, 1, 0xFF281800);
+	}
+}
+
+void gsUiSpellShadow(unsigned icon, int x, int y) {
+	_iconIn(SPELLS_AT + icon, x, y, 1, 0xFF281800);
+}
+
+void gsUiItemDim(unsigned icon, int x, int y, bool bright) {
+	if (icon < SPELLS_AT) {
+		_icon(icon, x, y, 1, bright);
 	}
 }
 
 void gsUiItem(unsigned icon, int x, int y) {
+	gsUiItemDim(icon, x, y, true);
+}
+
+void gsUiItemBig(unsigned icon, int x, int y) {
 	if (icon < SPELLS_AT) {
-		_icon(icon, x, y, true);
+		_icon(icon, x, y, 2, true);
 	}
 }
 
 void gsUiSpell(unsigned icon, int x, int y, bool bright) {
-	_icon(SPELLS_AT + icon, x, y, bright);
+	_icon(SPELLS_AT + icon, x, y, 1, bright);
+}
+
+void gsUiSpellBig(unsigned icon, int x, int y) {
+	_icon(SPELLS_AT + icon, x, y, 2, true);
 }
 
 void gsUiOrb(int element, enum GsOrb kind, int x, int y) {
@@ -588,25 +650,80 @@ void gsUiGem(int x, int y) {
 	}
 }
 
+struct Extent {
+	int x, y; /* donde empieza su sitio en la textura */
+	int left, top, right, bottom;
+};
+
 static void _putEnemy(void* context, int x, int y, uint16_t color) {
-	UNUSED(context);
-	gsUiTexel(&atlas, ENEMY_X + y / ENEMY_HALF * GS_ENEMY_W + x, FACES_Y + y % ENEMY_HALF, color);
+	struct Extent* e = context;
+	gsUiTexel(&enemies, e->x + x, e->y + y, color);
+	e->left = x < e->left ? x : e->left;
+	e->right = x > e->right ? x : e->right;
+	e->top = y < e->top ? y : e->top;
+	e->bottom = y > e->bottom ? y : e->bottom;
 }
 
-void gsUiEnemy(const u8* rom, size_t size, int game, int enemy, int x, int y) {
-	if (!skinned) {
+/* El sitio donde esta, o el que mas lleva sin usarse */
+static int _enemySlot(const u8* rom, size_t size, int game, int enemy) {
+	int i, x, y;
+	int at = 0;
+	for (i = 0; i < GS_UI_ENEMIES; ++i) {
+		if (slots[i].enemy == enemy) {
+			return i;
+		}
+		if (slots[i].used < slots[at].used) {
+			at = i;
+		}
+	}
+	struct Extent e = { at % 2 * GS_ENEMY_W, at / 2 * GS_ENEMY_H, GS_ENEMY_W, GS_ENEMY_H, -1, -1 };
+	for (y = 0; y < GS_ENEMY_H; ++y) {
+		for (x = 0; x < GS_ENEMY_W; ++x) {
+			gsUiTexel(&enemies, e.x + x, e.y + y, 0);
+		}
+	}
+	slots[at].enemy = enemy;
+	slots[at].known = gsSkinEnemy(rom, size, game, enemy, _putEnemy, &e) && e.right >= 0;
+	slots[at].left = e.left;
+	slots[at].top = e.top;
+	slots[at].w = e.right - e.left + 1;
+	slots[at].h = e.bottom - e.top + 1;
+	C3D_TexFlush(&enemies);
+	return at;
+}
+
+void gsUiEnemy(const u8* rom, size_t size, int game, int enemy, int x, int y, int w, int h, bool dark) {
+	if (!ready || !skinned) {
 		return;
 	}
-	if (enemy != enemyShown) {
-		_wipe(ENEMY_X, FACES_Y, GS_ENEMY_W * 2, ENEMY_HALF);
-		enemyKnown = gsSkinEnemy(rom, size, game, enemy, _putEnemy, NULL);
-		enemyShown = enemy;
-		C3D_TexFlush(&atlas);
+	if (!enemiesReady) {
+		if (!C3D_TexInit(&enemies, ENEMIES_W, ENEMIES_H, GPU_RGBA5551)) {
+			return;
+		}
+		/* Al encogerlos se mezclan los puntos; a su tamaño quedan como en el juego */
+		C3D_TexSetFilter(&enemies, GPU_NEAREST, GPU_LINEAR);
+		memset(enemies.data, 0, enemies.size);
+		_forgetEnemies();
+		enemiesReady = true;
 	}
-	if (enemyKnown) {
-		_part(0xFFFFFFFF, x, y, GS_ENEMY_W, ENEMY_HALF, ENEMY_X, FACES_Y);
-		_part(0xFFFFFFFF, x, y + ENEMY_HALF, GS_ENEMY_W, ENEMY_HALF, ENEMY_X + GS_ENEMY_W, FACES_Y);
+	int at = _enemySlot(rom, size, game, enemy);
+	slots[at].used = ++ticks;
+	if (!slots[at].known) {
+		return;
 	}
+	int wide = slots[at].w;
+	int high = slots[at].h;
+	if (wide > w) {
+		high = high * w / wide;
+		wide = w;
+	}
+	if (high > h) {
+		wide = wide * h / high;
+		high = h;
+	}
+	ctrActivateTexture(&enemies);
+	ctrAddRectEx(dark ? 0xFF281800 : 0xFFFFFFFF, x + (w - wide) / 2, y + h - high, wide, high,
+		at % 2 * GS_ENEMY_W + slots[at].left, at / 2 * GS_ENEMY_H + slots[at].top, slots[at].w, slots[at].h, 0);
 }
 
 void gsUiArrow(int x, int y, bool right) {
@@ -620,6 +737,15 @@ void gsUiFace(struct GUIFont* font, int id, int x, int y, int side) {
 	} else {
 		static const char initials[GS_FACE_COUNT + 1] = "IGIMFJSP";
 		gsUiText(font, x + side / 2, y + side / 2 + 5, GUI_ALIGN_HCENTER, COL_TEXT, "%c", initials[id]);
+	}
+}
+
+void gsUiFaceSmall(struct GUIFont* font, int id, int x, int y, int side) {
+	if (ready && faceKnown & (1 << id)) {
+		ctrActivateTexture(&atlas);
+		ctrAddRectEx(0xFFFFFFFF, x, y, side, side, id * GS_FACE_SIDE, FACES_Y, GS_FACE_SIDE, GS_FACE_SIDE, 0);
+	} else {
+		gsUiFace(font, id, x, y, side);
 	}
 }
 

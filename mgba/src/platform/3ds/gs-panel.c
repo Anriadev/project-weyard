@@ -31,6 +31,8 @@
 #include "gs-summons.h"
 #include "gs-region.h"
 #include "gs-text.h"
+#include "gs-tower.h"
+#include "gs-towerpage.h"
 #include "gs-transfer.h"
 #include "gs-ui.h"
 
@@ -50,7 +52,8 @@
 #define SHORT_W 67
 #define BACKUPS_Y 194 /* boton de la pantalla de titulo */
 #define SHORT_X (320 - SHORT_W)
-#define DJINN_MAX 18
+#define DJINN_MAX 20 /* en la torre; en el juego, DJINN_GAME */
+#define DJINN_GAME 18
 #define DJINN_FLAGS 0x30 /* 20 por elemento */
 #define FLAGS 0x60
 #define FLAG_BATTLE 0x08
@@ -262,6 +265,7 @@ struct Views {
 	struct GsBestiaryView bestiary;
 	struct LostView lost;
 	struct GuideView guide;
+	struct GsTowerPageView tower;
 };
 
 struct DjinnRef {
@@ -357,6 +361,8 @@ static void _closePages(void) {
 	gsSlotsShow(SLOTS_CLOSED);
 	gsChestsShow(false);
 	gsBestiaryShow(false);
+	/* Dentro de la torre, la Guia es la torre */
+	gsTowerPageShow(true);
 }
 
 /* De vuelta a donde se abrio la lista */
@@ -419,7 +425,7 @@ bool gsPanelLoadGame(struct mCore* core) {
 		membersBase = 0x520;
 		foesBase = 0x308C8;
 		sceneOffset = 0x428;
-		djinnPerElement = DJINN_MAX;
+		djinnPerElement = DJINN_GAME;
 	}
 	size_t romSize = 0;
 	const u8* rom = core->getMemoryBlock(core, GBA_REGION_ROM0, &romSize);
@@ -451,6 +457,9 @@ bool gsPanelLoadGame(struct mCore* core) {
 	gsBestiaryLoadGame(!gameTitle ? 0 : membersBase == 0x520 ? 2 : 1, rom, romSize, texts);
 	gsSummonsLoadGame(!gameTitle ? 0 : membersBase == 0x520 ? 2 : 1, rom, romSize);
 	gsTransferLoadGame(!gameTitle ? 0 : membersBase == 0x520 ? 2 : 1, (u8*) rom, romSize);
+	gsTowerLoadGame(!gameTitle ? 0 : membersBase == 0x520 ? 2 : 1, (u8*) rom, romSize);
+	gsSpellsReload(!gameTitle ? 0 : membersBase == 0x520 ? 2 : 1, rom, romSize);
+	gsTowerPageLoadGame(itemNames, itemTexts, spellTexts);
 	if (gameTitle && membersBase == 0x520) {
 		/* Las partidas valen de un idioma a otro: primero la del mismo */
 		bool spanish = gsRegion(rom) == 1;
@@ -678,8 +687,8 @@ static void _drawDetail(struct GUIFont* font, const struct Member* m, bool many,
 /* Una fila por elemento */
 #define ELEMENT_H 44
 #define SUMMON_X 186 /* boton de las invocaciones */
-#define ELEMENT_ROWS 9
-#define ELEMENT_ROW_H 16
+#define ELEMENT_ROWS (djinnPerElement > DJINN_GAME ? 10 : 9)
+#define ELEMENT_ROW_H (djinnPerElement > DJINN_GAME ? 14 : 16)
 #define LIST_HEAD 31 /* alto de la ventana con el titulo de una lista */
 #define ELEMENT_ROW_Y (LIST_HEAD + 2)
 static int _elementY(int i) {
@@ -697,28 +706,31 @@ static void _drawHead(struct GUIFont* font, const char* title) {
 	gsUiWindow(0, LIST_HEAD, 320, STRIP_Y - LIST_HEAD);
 }
 
+#define DJINN_X 56
 static void _drawElements(struct GUIFont* font, const struct Member* m, int count) {
 	u32 held[4] = { 0 };
 	u32 set[4] = { 0 };
 	int i, j;
-	int step = djinnPerElement > 9 ? 17 : 26;
+	int step = djinnPerElement > DJINN_GAME ? 13 : djinnPerElement > 9 ? 14 : 24;
 	for (i = 0; i < 4; ++i) {
 		for (j = 0; j < count; ++j) {
 			held[i] |= m[j].held[i];
 			set[i] |= m[j].set[i];
 		}
 		int y = _elementY(i);
-		gsUiWindow(0, y, 320, ELEMENT_H);
-		gsUiTitle(font, 10, y + 19, GUI_ALIGN_LEFT, COL_TEXT, elementNames[i]);
+		gsUiPanel(0, y, 320, ELEMENT_H, BTN_ON);
+		/* Su Djinni, en sombra hasta tener alguno */
+		gsBestiaryDjinni(i, 6, y + 3, 44, ELEMENT_H - 6, !held[i]);
+		gsUiTitle(font, DJINN_X, y + 19, GUI_ALIGN_LEFT, COL_TEXT, elementNames[i]);
 		gsUiArrow(303, y + 9, true);
-		gsUiText(font, 212, y + 17, GUI_ALIGN_RIGHT, COL_LABEL, "%i activos", __builtin_popcount(set[i]));
+		gsUiText(font, 212, y + 17, GUI_ALIGN_RIGHT, COL_TEXT, "%i activos", __builtin_popcount(set[i]));
 		gsUiText(font, 296, y + 17, GUI_ALIGN_RIGHT, COL_TEXT, "%i / %i", __builtin_popcount(held[i]), djinnPerElement);
 		for (j = 0; j < djinnPerElement; ++j) {
 			u32 bit = 1 << j;
-			gsUiOrb(i, set[i] & bit ? ORB_FULL : held[i] & bit ? ORB_RING : ORB_NONE, 10 + j * step, y + 26);
+			gsUiOrb(i, set[i] & bit ? ORB_FULL : held[i] & bit ? ORB_RING : ORB_NONE, DJINN_X + j * step, y + 26);
 		}
 	}
-	gsUiButton(font, 0, 4 * ELEMENT_H, 160, STRIP_Y + STRIP_H - 4 * ELEMENT_H, BTN_ON, "Djinn que faltan");
+	gsUiButton(font, 0, 4 * ELEMENT_H, 160, STRIP_Y + STRIP_H - 4 * ELEMENT_H, gsTowerInside() ? BTN_OFF : BTN_ON, "Djinn que faltan");
 	gsUiButton(font, 160, 4 * ELEMENT_H, 160, STRIP_Y + STRIP_H - 4 * ELEMENT_H, BTN_ON, "Invocaciones");
 }
 
@@ -876,7 +888,7 @@ static void _touchClasses(int x, int y, const struct ClassView* view) {
 }
 
 /* Las invocaciones que hay, y las que se pueden usar con los Djinn que ahora estan en espera */
-#define SUMMON_ROWS 9
+#define SUMMON_ROWS 8
 static void _drawSummons(struct GUIFont* font, const struct ExtraView* view) {
 	int pages = (view->count + SUMMON_ROWS * 2 - 1) / (SUMMON_ROWS * 2);
 	int first = view->page * SUMMON_ROWS * 2;
@@ -893,13 +905,14 @@ static void _drawSummons(struct GUIFont* font, const struct ExtraView* view) {
 	for (i = 0; i < SUMMON_ROWS * 2 && first + i < view->count; ++i) {
 		const struct GsSummon* summon = &view->summons[first + i];
 		int x = 10 + i / SUMMON_ROWS * 156;
-		int y = LIST_HEAD + 13 + i % SUMMON_ROWS * 16;
+		int y = LIST_HEAD + 15 + i % SUMMON_ROWS * 18;
 		u32 color = summon->ready ? COL_GOLD : summon->owned ? COL_TEXT : COL_OFF;
 		if (!summon->owned) {
-			gsUiText(font, x, y, GUI_ALIGN_LEFT, color, "- - -");
+			gsUiText(font, x + 18, y, GUI_ALIGN_LEFT, color, "- - -");
 			continue;
 		}
-		gsUiText(font, x, y, GUI_ALIGN_LEFT, color, "%s", gsSpellsName(summon->spell));
+		gsUiSpell(gsSpellsIcon(summon->spell), x - 2, y - 12, true);
+		gsUiText(font, x + 18, y, GUI_ALIGN_LEFT, color, "%s", gsSpellsName(summon->spell));
 		_drawCost(font, summon->cost, x + 142, y, color);
 	}
 	if (!view->count) {
@@ -986,9 +999,12 @@ static void _drawLostList(struct GUIFont* font, const struct LostView* view) {
 	}
 	gsUiText(font, 308, 20, GUI_ALIGN_RIGHT, view->count ? COL_GOLD : COL_GOOD, "%s", text);
 	if (!view->count) {
-		gsUiTitle(font, 160, 104, GUI_ALIGN_HCENTER, COL_TEXT, "¡Los tienes todos!");
+		for (i = 0; i < 4; ++i) {
+			gsBestiaryDjinni(i, 72 + i * 44, 44, 44, 42, false);
+		}
+		gsUiTitle(font, 160, 112, GUI_ALIGN_HCENTER, COL_TEXT, "¡Los tienes todos!");
 		if (game == 2) {
-			gsUiText(font, 160, 126, GUI_ALIGN_HCENTER, COL_LABEL, "Los otros 28 son del primer Golden Sun");
+			gsUiText(font, 160, 134, GUI_ALIGN_HCENTER, COL_LABEL, "Los otros 28 son del primer Golden Sun");
 		}
 	}
 	for (i = 0; i < LOST_ROWS && view->page * LOST_ROWS + i < view->count; ++i) {
@@ -1113,46 +1129,69 @@ static void _readBattle(const u8* ram, const struct Member* m, int count, struct
 	}
 }
 
-#define FOE_H 37
 #define TEAM_X 240 /* boton del grupo, en la franja de abajo */
-static int _foesH(int count) {
-	return (count + 1) / 2 * FOE_H;
+/* Cuantos menos son, mas grandes salen */
+static int _foeH(int count) {
+	return count <= 2 ? 62 : count <= 4 ? 50 : 37;
 }
 
-static void _drawFoe(struct GUIFont* font, const struct Foe* foe, int x, int y, int w) {
+static int _foesH(int count) {
+	return (count + 1) / 2 * _foeH(count);
+}
+
+static void _drawFoe(struct GUIFont* font, const struct Foe* foe, int x, int y, int w, int h) {
 	bool alive = foe->hp > 0;
-	int right = x + w - 10;
+	bool roomy = h > 40;
+	int picture = w > 160 ? 116 : roomy ? 52 : 40;
+	int left = x + picture + 8;
+	int right = x + w - 9;
+	int line = y + (h > 50 ? 18 : 15);
+	int end = right;
 	int i;
 	if (foe->known) {
-		gsUiPanel(x, y, w, FOE_H, BTN_ON);
+		gsUiPanel(x, y, w, h, BTN_ON);
 	} else {
-		gsUiWindow(x, y, w, FOE_H);
+		gsUiWindow(x, y, w, h);
 	}
-	if (alive && foe->weak) {
+	/* Derribado, solo su sombra */
+	gsBestiaryPicture(foe->enemy - GS_FIRST_ENEMY, x + 5, y + 4, picture, h - 9, !alive);
+	if (alive && foe->weak && !roomy) {
+		/* Sin sitio para otra linea: los orbes van junto al nombre */
 		for (i = 3; i >= 0; --i) {
 			if (foe->weak >> i & 1) {
-				right -= 11;
-				gsUiOrb(i, ORB_FULL, right, y + 6);
+				end -= 11;
+				gsUiOrb(i, ORB_FULL, end, line - 9);
 			}
 		}
-		right -= 4;
-		gsUiText(font, right, y + 15, GUI_ALIGN_RIGHT, COL_LABEL, "Débil");
-		right -= gsUiWidth(font, gsT("Débil"), 8) + 4;
+		end -= 3;
 	}
-	gsUiText(font, x + 10, y + 15, GUI_ALIGN_LEFT, alive ? COL_TEXT : COL_OFF, "%.*s", gsUiFit(font, foe->name, right - x - 10), foe->name);
+	gsUiText(font, left, line, GUI_ALIGN_LEFT, alive ? COL_TEXT : COL_OFF, "%.*s", gsUiFit(font, foe->name, end - left), foe->name);
+	if (alive && foe->weak && roomy) {
+		line += h > 50 ? 15 : 13;
+		gsUiText(font, left, line, GUI_ALIGN_LEFT, COL_LABEL, "Débil");
+		end = left + gsUiWidth(font, gsT("Débil"), 8) + 5;
+		for (i = 0; i < 4; ++i) {
+			if (foe->weak >> i & 1) {
+				gsUiOrb(i, ORB_FULL, end, line - 9);
+				end += 11;
+			}
+		}
+	}
+	line = y + h - (h > 50 ? 13 : 9);
 	const char* status = _statusName(foe->status, turn);
-	_gauge(font, status ? "" : "PV", foe->hp, foe->hpMax, x + 10, x + w - 10, y + 28);
+	_gauge(font, status ? "" : "PV", foe->hp, foe->hpMax, left, right, line);
 	if (status) {
-		gsUiText(font, x + 10, y + 28, GUI_ALIGN_LEFT, alive ? COL_BAD : COL_OFF, "%s", status);
+		gsUiText(font, left, line, GUI_ALIGN_LEFT, alive ? COL_BAD : COL_OFF, "%s", status);
 	}
 }
 
 static void _drawBattle(struct GUIFont* font, const struct BattleView* view) {
 	int top = _foesH(view->count);
+	int h = _foeH(view->count);
 	int i;
 	for (i = 0; i < view->count; ++i) {
 		bool wide = i == view->count - 1 && !(i & 1);
-		_drawFoe(font, &view->foes[i], wide ? 0 : (i & 1) * 160, i / 2 * FOE_H, wide ? 320 : 160);
+		_drawFoe(font, &view->foes[i], wide ? 0 : (i & 1) * 160, i / 2 * h, wide ? 320 : 160, h);
 	}
 
 	/* Djinn de cada elemento */
@@ -1180,13 +1219,14 @@ static void _drawBattle(struct GUIFont* font, const struct BattleView* view) {
 		gsUiText(font, 160, (top + STRIP_Y) / 2 + 4, GUI_ALIGN_HCENTER, COL_LABEL, "Ninguna invocación lista");
 	} else if (STRIP_Y - top > 60) {
 		gsUiText(font, 10, y, GUI_ALIGN_LEFT, COL_LABEL, "Invocaciones listas");
-		y += 16;
+		y += 18;
 	}
 	for (i = 0; i < view->ready && y + 6 <= STRIP_Y; ++i) {
 		int x = 10 + (i & 1) * 156;
-		gsUiText(font, x, y, GUI_ALIGN_LEFT, COL_GOLD, "%s", gsSpellsName(view->summons[i].spell));
+		gsUiSpell(gsSpellsIcon(view->summons[i].spell), x - 2, y - 12, true);
+		gsUiText(font, x + 18, y, GUI_ALIGN_LEFT, COL_GOLD, "%s", gsSpellsName(view->summons[i].spell));
 		_drawCost(font, view->summons[i].cost, x + 142, y, COL_TEXT);
-		y += (i & 1) * 15;
+		y += (i & 1) * 17;
 	}
 
 	/* Que es cada numero */
@@ -1223,7 +1263,8 @@ static void _drawElement(struct GUIFont* font, const struct Member* m, int count
 		++have;
 		gsUiOrb(element, m[owner].set[element] & (1 << i) ? ORB_FULL : ORB_RING, x, y + 3);
 		gsUiText(font, x + 17, y + 12, GUI_ALIGN_LEFT, COL_TEXT, "%s", _djinnName(element, i));
-		gsUiText(font, x + 142, y + 12, GUI_ALIGN_RIGHT, COL_LABEL, "%s", m[owner].name);
+		gsUiFaceSmall(font, m[owner].id, x + 142 - (ELEMENT_ROW_H - 1), y, ELEMENT_ROW_H - 1);
+		gsUiText(font, x + 138 - (ELEMENT_ROW_H - 1), y + 12, GUI_ALIGN_RIGHT, COL_LABEL, "%s", m[owner].name);
 	}
 	gsUiWindow(0, STRIP_Y, SHORT_X, STRIP_H);
 	gsUiText(font, 308, 20, GUI_ALIGN_RIGHT, COL_GOLD, "%i / %i", have, djinnPerElement);
@@ -1397,6 +1438,7 @@ static void _drawDjinn(struct GUIFont* font, const struct Member* m, int count, 
 	snprintf(text, sizeof(text), "%s. %s%s%s", gsT(states[view->state]), owner->name, class[0] ? ": " : "", class);
 	int y = _drawAbout(font, CHIP_Y(count + 1), _djinnName(element, view->index), about, notice ? notice : text, view->note);
 	gsUiOrb(element, view->state == DJINN_SET ? ORB_FULL : ORB_RING, 13, y + 10);
+	gsBestiaryDjinni(element, 262, y + 5, 50, 42, false);
 	_button(font, 0, can, view->state == DJINN_SET ? "Desactivar" : "Activar");
 	_hint(font, 1, 1, elementNames[element]);
 	_button(font, 2, true, "Volver");
@@ -1552,10 +1594,11 @@ static void _drawLost(struct GUIFont* font, const struct ExtraView* view) {
 		gsUiOrb(element, ORB_RING, 13, 14);
 		gsUiTitle(font, 32, 24, GUI_ALIGN_LEFT, COL_TEXT, _djinnName(element, view->lost));
 		gsUiLine(10, 38, 300);
-		gsUiText(font, 160, 82, GUI_ALIGN_HCENTER, COL_GOLD, "%s", hint.place);
-		gsUiText(font, 160, 104, GUI_ALIGN_HCENTER, COL_TEXT, "%s", hint.how);
+		gsBestiaryDjinni(element, 120, 46, 80, 44, false);
+		gsUiText(font, 160, 110, GUI_ALIGN_HCENTER, COL_GOLD, "%s", hint.place);
+		gsUiText(font, 160, 128, GUI_ALIGN_HCENTER, COL_TEXT, "%s", hint.how);
 	} else {
-		gsUiOrb(element, ORB_NONE, 155, 52);
+		gsBestiaryDjinni(element, 120, 24, 80, 44, true);
 		gsUiTitle(font, 160, 92, GUI_ALIGN_HCENTER, COL_TEXT, "Aún no lo tienes");
 		gsUiText(font, 160, 114, GUI_ALIGN_HCENTER, COL_LABEL, "La pista dice su nombre y dónde está");
 	}
@@ -1670,6 +1713,15 @@ static const char* _itemName(unsigned id) {
 	if (!name[0] && (!itemNames || !gsTextRead(itemNames + id, name, sizeof(itemCache[id])) || !name[0])) {
 		snprintf(name, sizeof(itemCache[id]), gsT("Objeto %u"), id);
 	}
+	/* En la torre, con sus mejoras detras; dos, por si se comparan */
+	int forged = gsGearForged(id);
+	if (forged) {
+		static char better[2][32];
+		static int turn = 0;
+		turn = !turn;
+		snprintf(better[turn], sizeof(better[turn]), "%s +%i", name, forged);
+		return better[turn];
+	}
 	return name;
 }
 
@@ -1751,7 +1803,7 @@ static void _drawItems(struct GUIFont* font, const struct Member* m, bool many, 
 		gsUiWindow(0, STRIP_Y, 320, STRIP_H);
 		gsUiEquipped(10, STRIP_Y + 9);
 		gsUiText(font, 22, STRIP_Y + 17, GUI_ALIGN_LEFT, COL_TEXT, "Equipado");
-		gsUiText(font, 308, STRIP_Y + 17, GUI_ALIGN_RIGHT, COL_TEXT, "%lu monedas", (unsigned long) coins);
+		gsUiText(font, 308, STRIP_Y + 17, GUI_ALIGN_RIGHT, COL_TEXT, gsTowerInside() ? "%lu fragmentos" : "%lu monedas", (unsigned long) coins);
 	}
 }
 
@@ -2290,6 +2342,8 @@ static void _touch(const touchPosition* pos, const struct Member* m, const int* 
 		}
 	} else if (views->bestiary.open) {
 		gsBestiaryTouch(&views->bestiary, pos->px, pos->py);
+	} else if (views->tower.open) {
+		gsTowerPageTouch(&views->tower, pos->px, pos->py);
 	} else if (views->guide.open) {
 		_touchGuide(pos->py);
 	} else if (tab == TAB_GAME) {
@@ -2324,7 +2378,7 @@ static void _touch(const touchPosition* pos, const struct Member* m, const int* 
 			partyShown = true;
 		} else if (pos->py < _foesH(views->battle.count)) {
 			/* A su ficha, si ya se le ha derrotado alguna vez */
-			i = pos->py / FOE_H * 2 + (pos->px >= 160);
+			i = pos->py / _foeH(views->battle.count) * 2 + (pos->px >= 160);
 			if (i >= views->battle.count) {
 				i = views->battle.count - 1;
 			}
@@ -2388,7 +2442,13 @@ static void _touch(const touchPosition* pos, const struct Member* m, const int* 
 		} else if (pos->py >= ELEMENT_ROW_Y) {
 			int row = (pos->py - ELEMENT_ROW_Y) / ELEMENT_ROW_H;
 			i = row + (pos->px >= 160 ? ELEMENT_ROWS : 0);
-			if (row < ELEMENT_ROWS && i < djinnPerElement) {
+			bool owned = !gsTowerInside();
+			int j;
+			for (j = 0; j < count; ++j) {
+				owned |= m[j].held[element] >> i & 1;
+			}
+			/* Los que faltan en la torre no estan donde en el juego */
+			if (row < ELEMENT_ROWS && i < djinnPerElement && owned) {
 				/* Uno de los dos se descarta al leer: _readExtra, los que tiene alguien, y _readDjinn, los demas */
 				djinn = lost = i;
 				partner = -1;
@@ -2401,7 +2461,7 @@ static void _touch(const touchPosition* pos, const struct Member* m, const int* 
 			summoning = true;
 			summonPage = 0;
 		} else {
-			listing = true;
+			listing = !gsTowerInside();
 			listPage = 0;
 		}
 	} else {
@@ -2414,7 +2474,6 @@ static void _touch(const touchPosition* pos, const struct Member* m, const int* 
 }
 
 #define GUIDE_ROWS 4
-#define GUIDE_H (TAB_Y / GUIDE_ROWS)
 
 static void _readGuide(const u8* ram, struct Views* views) {
 	static struct GsSummon summons[GS_SUMMONS_MAX];
@@ -2450,26 +2509,27 @@ static void _drawGuide(struct GUIFont* font, const struct Views* views) {
 	};
 	int i;
 	for (i = 0; i < GUIDE_ROWS; ++i) {
-		int y = i * GUIDE_H;
+		int y = i * TAB_Y / GUIDE_ROWS;
+		int h = (i + 1) * TAB_Y / GUIDE_ROWS - y;
 		bool all = rows[i].total && rows[i].have == rows[i].total;
-		gsUiPanel(0, y, 320, GUIDE_H, rows[i].known ? BTN_ON : BTN_OFF);
-		gsUiCommand(rows[i].icon, 14, y + (GUIDE_H - GS_COMMAND_SIDE) / 2, rows[i].known);
-		gsUiTitle(font, 50, y + GUIDE_H / 2 - 2, GUI_ALIGN_LEFT, rows[i].known ? COL_TEXT : COL_OFF, rows[i].title);
-		gsUiText(font, 50, y + GUIDE_H / 2 + 13, GUI_ALIGN_LEFT, rows[i].known ? COL_TEXT : COL_OFF, "%s", rows[i].known ? rows[i].text : "No disponible en esta versión");
+		gsUiPanel(0, y, 320, h, rows[i].known ? BTN_ON : BTN_OFF);
+		gsUiCommand(rows[i].icon, 14, y + (h - GS_COMMAND_SIDE) / 2, rows[i].known);
+		gsUiTitle(font, 50, y + h / 2 - 2, GUI_ALIGN_LEFT, rows[i].known ? COL_TEXT : COL_OFF, rows[i].title);
+		gsUiText(font, 50, y + h / 2 + 13, GUI_ALIGN_LEFT, rows[i].known ? COL_TEXT : COL_OFF, "%s", rows[i].known ? rows[i].text : "No disponible en esta versión");
 		if (!rows[i].known) {
 			continue;
 		}
 		if (rows[i].total) {
-			gsUiText(font, 292, y + GUIDE_H / 2 + 4, GUI_ALIGN_RIGHT, all ? COL_GOOD : COL_GOLD, "%i/%i", rows[i].have, rows[i].total);
+			gsUiText(font, 292, y + h / 2 + 4, GUI_ALIGN_RIGHT, all ? COL_GOOD : COL_GOLD, "%i/%i", rows[i].have, rows[i].total);
 		} else if (rows[i].have) {
-			gsUiText(font, 292, y + GUIDE_H / 2 + 4, GUI_ALIGN_RIGHT, COL_GOLD, "%i", rows[i].have);
+			gsUiText(font, 292, y + h / 2 + 4, GUI_ALIGN_RIGHT, COL_GOLD, "%i", rows[i].have);
 		}
-		gsUiArrow(301, y + GUIDE_H / 2 - 4, true);
+		gsUiArrow(301, y + h / 2 - 4, true);
 	}
 }
 
 static void _touchGuide(int y) {
-	switch (y / GUIDE_H) {
+	switch (y * GUIDE_ROWS / TAB_Y) {
 	case 0:
 		gsBestiaryShow(true);
 		break;
@@ -2477,7 +2537,7 @@ static void _touchGuide(int y) {
 		gsChestsShowPlaces();
 		break;
 	case 2:
-		listing = true;
+		listing = !gsTowerInside();
 		listPage = 0;
 		break;
 	case 3:
@@ -2579,6 +2639,9 @@ static void _readViews(const u8* ram, const struct Member* m, int count, int cur
 		gsChestsRead(ram, place, &views->chests);
 		_readLost(ram, m, count, &views->lost);
 		if (!views->bestiary.open && !views->chests.open) {
+			gsTowerPageRead(&views->tower);
+		}
+		if (!views->bestiary.open && !views->chests.open && !views->tower.open) {
 			_readGuide(ram, views);
 		}
 	} else if (tab == TAB_DJINN || tab == TAB_GUIDE) {
@@ -2630,6 +2693,30 @@ bool gsPanelDraw(struct mCore* core, struct GUIFont* font, bool keep) {
 			_closePages();
 		} else if (tab == TAB_PARTY) {
 			tab = tabBefore;
+			_closePages();
+		}
+	}
+
+	/* Alli hay dos Djinn mas de cada elemento */
+	if (membersBase == 0x520) {
+		djinnPerElement = gsTowerInside() ? DJINN_MAX : DJINN_GAME;
+	}
+	/* Al entrar en la torre se enseña como va */
+	static bool climbing = false;
+	if (climbing != gsTowerInside()) {
+		climbing = gsTowerInside();
+		if (climbing) {
+			tab = TAB_GUIDE;
+		}
+		_closePages();
+	}
+
+	/* Tras un jefe, a su recompensa o al resumen, este donde este */
+	static bool called = false;
+	if (!battle && called != gsTowerCalls()) {
+		called = !called;
+		if (called) {
+			tab = TAB_GUIDE;
 			_closePages();
 		}
 	}
@@ -2698,6 +2785,8 @@ bool gsPanelDraw(struct mCore* core, struct GUIFont* font, bool keep) {
 	if (!count) {
 		int faces = djinnPerElement > 9 ? 8 : 4;
 		int x = 160 - faces * 18;
+		struct GsTowerView tower;
+		gsTowerRead(&tower);
 		gsUiWindow(0, 62, 320, 116);
 		for (i = 0; i < faces; ++i) {
 			/* En el segundo, primero sus protagonistas */
@@ -2705,7 +2794,7 @@ bool gsPanelDraw(struct mCore* core, struct GUIFont* font, bool keep) {
 			gsUiFace(font, faces > 4 ? i ^ 4 : i, x + i * 36 + 2, 78, GS_FACE_SIDE);
 		}
 		gsUiTitle(font, 160, 138, GUI_ALIGN_HCENTER, COL_TEXT, gameTitle);
-		gsUiText(font, 160, 158, GUI_ALIGN_HCENTER, COL_LABEL, "Empieza o carga una partida");
+		gsUiText(font, 160, 158, GUI_ALIGN_HCENTER, tower.soon ? COL_GOLD : COL_LABEL, tower.soon ? "Abre tu partida para entrar en la torre" : "Empieza o carga una partida");
 		if (gsBackupsCount()) {
 			gsUiButton(font, 90, BACKUPS_Y, 140, STRIP_H, BTN_ON, "Copias de seguridad");
 		}
@@ -2742,6 +2831,8 @@ bool gsPanelDraw(struct mCore* core, struct GUIFont* font, bool keep) {
 		if (views.lost.here) {
 			gsUiButton(font, _chestsX(), _chestsY(&views) - CHESTS_H, CHESTS_W, CHESTS_H, BTN_ON, "Djinn aquí");
 		}
+	} else if (views.tower.open) {
+		gsTowerPageDraw(font, &views.tower);
 	} else if (views.guide.open) {
 		_drawGuide(font, &views);
 	} else if (tab == TAB_GAME) {

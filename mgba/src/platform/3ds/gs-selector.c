@@ -13,6 +13,7 @@
 #include "ctr-gpu.h"
 #include "gs-cover.h"
 #include "gs-lang.h"
+#include "gs-tower.h"
 #include "gs-ui.h"
 
 #include <dirent.h>
@@ -24,6 +25,7 @@
 enum {
 	ITEM_GS1,
 	ITEM_GS2,
+	ITEM_TOWER, /* el segundo juego, directo a la Torre de Weyard */
 	ITEM_BROWSE,
 	ITEM_LANGUAGE, /* solo si hay donde elegir */
 	ITEM_COUNT
@@ -41,10 +43,11 @@ static const struct {
 static const struct {
 	int x, y, w, h;
 } items[ITEM_COUNT] = {
-	{ 0, 0, 320, 90 },
-	{ 0, 92, 320, 90 },
-	{ 0, 184, 320, 32 },
-	{ 180, 184, 140, 32 },
+	{ 0, 0, 320, 74 },
+	{ 0, 75, 320, 74 },
+	{ 0, 150, 320, 38 },
+	{ 0, 189, 320, 29 },
+	{ 180, 189, 140, 29 },
 };
 #define BROWSE_W 180 /* con el boton del idioma al lado */
 
@@ -59,9 +62,9 @@ static bool cover = false;
 
 /* Las portadas originales, recortadas por el rotulo */
 #define ART_X 6
-#define ART_Y 7
-#define ART_W 158
-#define ART_H 76
+#define ART_Y 6
+#define ART_W 130
+#define ART_H 62
 #define ART_FROM 5
 #define ART_LINES 107
 #define SIDE_X (ART_X + ART_W + 12)
@@ -196,15 +199,39 @@ static void _freeArt(void) {
 	}
 }
 
+/* El juego que abre cada una de las tres primeras */
+static int _game(int item) {
+	return item == ITEM_TOWER ? ITEM_GS2 : item;
+}
+
 static const char* _subtitle(int game) {
 	return game == 1 && paths[1] == found[1][0] ? "La Edad Perdida" : games[game].subtitle;
 }
 
+static void _drawTower(struct GUIFont* font, bool selected, int best) {
+	int y = items[ITEM_TOWER].y;
+	int h = items[ITEM_TOWER].h;
+	bool ready = paths[ITEM_GS2][0];
+	gsUiPanel(0, y, 320, h, !ready ? BTN_OFF : selected ? BTN_LIT : BTN_ON);
+	gsUiCommand(CMD_FIGHT, 14, y + (h - GS_COMMAND_SIDE) / 2, ready);
+	gsUiTitle(font, 50, y + 17, GUI_ALIGN_LEFT, ready ? COL_TEXT : COL_OFF, "Torre de Weyard");
+	gsUiText(font, 50, y + 31, GUI_ALIGN_LEFT, ready ? COL_TEXT : COL_OFF, "%s", gsT(ready ? "Doscientos pisos y algo más" : "Para esto hace falta Golden Sun 2"));
+	if (ready && best > 0) {
+		/* Pasados los doscientos la torre sigue sin fin */
+		gsUiText(font, 292, y + h / 2 + 4, GUI_ALIGN_RIGHT, best >= GS_TOWER_FLOORS ? COL_GOOD : COL_GOLD, best > GS_TOWER_FLOORS ? "%i" : "%i/%i", best, GS_TOWER_FLOORS);
+	}
+	if (ready) {
+		gsUiArrow(301, y + h / 2 - 4, true);
+	}
+}
+
 static void _draw(struct mGUIRunner* runner, int selected) {
 	struct GUIFont* font = runner->params.font;
+	int best = 0;
 	int i, j;
+	mCoreConfigGetIntValue(&runner->config, "towerFloor", &best);
 	if (selected < ITEM_BROWSE) {
-		lastTitle = selected;
+		lastTitle = _game(selected);
 	}
 	/* Todo en el idioma de la ROM señalada */
 	if (paths[lastTitle][0]) {
@@ -241,16 +268,17 @@ static void _draw(struct mGUIRunner* runner, int selected) {
 			ctrAddRectEx(0xFFFFFFFF, ART_X + 1, y + ART_Y + 1, ART_W - 2, ART_H - 2, 0, ART_FROM, GS_TITLE_W, ART_LINES, 0);
 		}
 		int x = titleKnown[i] ? SIDE_X : 14;
-		gsUiTitle(font, x, y + 24, GUI_ALIGN_LEFT, color, games[i].title);
-		gsUiText(font, x, y + 40, GUI_ALIGN_LEFT, found ? COL_LABEL : COL_OFF, "%s", _subtitle(i));
+		gsUiTitle(font, x, y + 20, GUI_ALIGN_LEFT, color, games[i].title);
+		gsUiText(font, x, y + 34, GUI_ALIGN_LEFT, found ? COL_LABEL : COL_OFF, "%s", _subtitle(i));
 		for (j = 0; titleKnown[i] && j < 4; ++j) {
-			gsRect(x + j * 34, y + 48, 30, 30, COL_BLACK);
-			gsUiFace(font, i * 4 + j, x + 1 + j * 34, y + 49, 28);
+			gsRect(x + j * 34, y + 39, 30, 30, COL_BLACK);
+			gsUiFace(font, i * 4 + j, x + 1 + j * 34, y + 40, 28);
 		}
 		if (!found) {
-			gsUiText(font, 14, y + 64, GUI_ALIGN_LEFT, COL_TEXT, "No encontrado: copia la ROM a /mGBA/");
+			gsUiText(font, 14, y + 56, GUI_ALIGN_LEFT, COL_TEXT, "No encontrado: copia la ROM a /mGBA/");
 		}
 	}
+	_drawTower(font, selected == ITEM_TOWER, best);
 	gsUiButton(font, items[ITEM_BROWSE].x, items[ITEM_BROWSE].y, choice ? BROWSE_W : items[ITEM_BROWSE].w, items[ITEM_BROWSE].h, selected == ITEM_BROWSE ? BTN_LIT : BTN_ON, "Buscar en la tarjeta SD");
 	if (choice) {
 		gsUiButton(font, items[ITEM_LANGUAGE].x, items[ITEM_LANGUAGE].y, items[ITEM_LANGUAGE].w, items[ITEM_LANGUAGE].h, selected == ITEM_LANGUAGE ? BTN_LIT : BTN_ON, spanish ? "Juego: español" : "Juego: inglés");
@@ -324,11 +352,14 @@ void gsSelectorRun(struct mGUIRunner* runner) {
 			_freeArt();
 			_loadArt();
 			continue;
-		} else if (open && paths[selected][0]) {
-			mCoreConfigSetValue(&runner->config, "lastGame", paths[selected]);
+		} else if (open && paths[_game(selected)][0]) {
+			const char* path = paths[_game(selected)];
+			mCoreConfigSetValue(&runner->config, "lastGame", path);
 			mCoreConfigSave(&runner->config);
 			_freeArt();
-			mGUIRun(runner, paths[selected]);
+			gsTowerEnterSoon(selected == ITEM_TOWER);
+			mGUIRun(runner, path);
+			gsTowerEnterSoon(false);
 		} else {
 			_draw(runner, selected);
 			continue;

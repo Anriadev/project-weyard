@@ -14,6 +14,7 @@
 #include "gs-shortcuts.h"
 #include "gs-skin.h"
 #include "gs-text.h"
+#include "gs-tower.h"
 #include "gs-ui.h"
 
 #include <stdio.h>
@@ -21,7 +22,6 @@
 
 #define EVENT_FLAGS 0x40
 #define BEATEN_FLAGS 0x608 /* de la fila 0 */
-#define FIRST_ENEMY 8 /* numero del de la fila 0 */
 
 /* Comienzo de la fila, igual en los dos juegos */
 #define OFF_LEVEL 15
@@ -50,8 +50,9 @@
 #define NEXT_X (320 - BACK_W - ARROW_W)
 #define PREVIOUS_X (NEXT_X - ARROW_W)
 
-#define ROW_H 21
-#define ROWS 7
+#define ROW_H 29
+#define ROWS 5
+#define THUMB_W 42
 #define HEAD_H 31
 #define PAGE (ROWS * 2)
 
@@ -160,6 +161,18 @@ void gsBestiaryLoadGame(int number, const u8* rom, size_t romSize, const struct 
 			order[orderCount++] = i;
 		}
 	}
+	/* Los del mismo nombre, seguidos y detras del mas debil: en la lista salen como uno */
+	for (i = 0; i < orderCount; ++i) {
+		int next = i + 1;
+		for (j = i + 1; j < orderCount; ++j) {
+			if (!strcmp(names[order[j]], names[order[i]])) {
+				u16 row = order[j];
+				memmove(&order[next + 1], &order[next], (j - next) * sizeof(*order));
+				order[next++] = row;
+			}
+		}
+		i = next - 1;
+	}
 }
 
 bool gsBestiaryKnown(void) {
@@ -179,11 +192,14 @@ void gsBestiaryShow(bool open) {
 
 static bool _beaten(const u8* ram, int row) {
 	unsigned flag = BEATEN_FLAGS + row;
+	if (gsTowerInside()) {
+		return gsTowerBeaten(row);
+	}
 	return ram[EVENT_FLAGS + (flag >> 3)] >> (flag & 7) & 1;
 }
 
 bool gsBestiaryHas(const u8* ram, int enemy) {
-	int row = enemy - FIRST_ENEMY;
+	int row = enemy - GS_FIRST_ENEMY;
 	int i;
 	if (!game || row < 0 || row >= games[game - 1].count) {
 		return false;
@@ -204,7 +220,7 @@ bool gsBestiaryHas(const u8* ram, int enemy) {
 
 void gsBestiaryShowEnemy(int enemy) {
 	gsBestiaryShow(true);
-	wanted = same[enemy - FIRST_ENEMY];
+	wanted = same[enemy - GS_FIRST_ENEMY];
 	direct = true;
 }
 
@@ -225,6 +241,17 @@ static int _list(const struct GsBestiaryView* view, u16* out) {
 	return n;
 }
 
+/* De la lista entera, donde empieza cada nombre. Al buscar quien suelta algo van todos sueltos. */
+static int _heads(const struct GsBestiaryView* view, const u16* list, int n, u16* heads) {
+	int i, count = 0;
+	for (i = 0; i < n; ++i) {
+		if (!i || view->item || strcmp(names[list[i]], names[list[i - 1]])) {
+			heads[count++] = i;
+		}
+	}
+	return count;
+}
+
 bool gsBestiaryDrops(const u8* ram, unsigned item) {
 	int i;
 	for (i = 0; game && item && i < orderCount; ++i) {
@@ -241,17 +268,29 @@ void gsBestiaryShowItem(unsigned item) {
 	dropped = item;
 }
 
-int gsBestiaryCount(const u8* ram) {
-	struct GsBestiaryView view = { .open = false };
+static int _distinct(const u8* ram, bool (*has)(int row)) {
+	u32 seen[GS_FOES_MAX / 32] = { 0 };
 	int i, n = 0;
 	for (i = 0; i < orderCount; ++i) {
 		int row = same[order[i]];
-		if (_beaten(ram, order[i]) && !(view.beaten[row / 32] >> (row % 32) & 1)) {
-			view.beaten[row / 32] |= 1u << (row % 32);
+		if ((has ? has(order[i]) : _beaten(ram, order[i])) && !(seen[row / 32] >> (row % 32) & 1)) {
+			seen[row / 32] |= 1u << (row % 32);
 			++n;
 		}
 	}
 	return n;
+}
+
+int gsBestiaryCount(const u8* ram) {
+	return _distinct(ram, NULL);
+}
+
+int gsBestiaryTotal(bool (*has)(int row)) {
+	return _distinct(NULL, has);
+}
+
+const char* gsBestiaryName(int row) {
+	return game && row >= 0 && row < games[game - 1].count ? names[row] : "";
 }
 
 void gsBestiaryRead(const u8* ram, struct GsBestiaryView* view) {
@@ -292,7 +331,9 @@ void gsBestiaryRead(const u8* ram, struct GsBestiaryView* view) {
 void gsBestiaryTouch(const struct GsBestiaryView* view, int x, int y) {
 	u16 list[GS_FOES_MAX];
 	int n = _list(view, list);
-	int pages = (n + PAGE - 1) / PAGE;
+	u16 heads[GS_FOES_MAX];
+	int count = _heads(view, list, n, heads);
+	int pages = (count + PAGE - 1) / PAGE;
 	if (y >= STRIP_Y) {
 		int step = x >= NEXT_X ? 1 : -1;
 		if (x >= 320 - BACK_W) {
@@ -300,21 +341,29 @@ void gsBestiaryTouch(const struct GsBestiaryView* view, int x, int y) {
 				gsBestiaryShow(false);
 			} else {
 				/* A la lista, por la pagina en la que esta */
-				page = view->picked / PAGE;
+				int at = 0;
+				while (at + 1 < count && heads[at + 1] <= view->picked) {
+					++at;
+				}
+				page = at / PAGE;
 				picked = -1;
 			}
 		} else if (x >= PREVIOUS_X && view->picked >= 0 && n) {
 			picked = (view->picked + step + n) % n;
 		} else if (x >= PREVIOUS_X && pages) {
 			page = (view->page + step + pages) % pages;
+		} else if (view->picked < 0 && pages > 1) {
+			/* La barra: directo a esa parte de la lista */
+			page = x < 10 ? 0 : (x - 10) * pages / (PREVIOUS_X - 66);
+			page = page < pages ? page : pages - 1;
 		}
 		return;
 	}
 	if (view->picked < 0) {
 		int row = (y - HEAD_H - 1) / ROW_H;
 		int at = view->page * PAGE + (x >= 160) * ROWS + row;
-		if (y >= HEAD_H + 1 && row < ROWS && at < n) {
-			picked = at;
+		if (y >= HEAD_H + 1 && row < ROWS && at < count) {
+			picked = heads[at];
 		}
 	}
 }
@@ -324,14 +373,42 @@ static int _oneIn(int chance) {
 	return 1 << (chance < 16 ? chance - 1 : 15);
 }
 
-static void _drawList(struct GUIFont* font, const struct GsBestiaryView* view, const u16* list, int n) {
+void gsBestiaryPicture(int row, int x, int y, int w, int h, bool dark) {
 	int i;
-	gsUiWindow(0, HEAD_H, 160, STRIP_Y - HEAD_H);
-	gsUiWindow(160, HEAD_H, 160, STRIP_Y - HEAD_H);
-	for (i = 0; i < PAGE && view->page * PAGE + i < n; ++i) {
-		int row = list[view->page * PAGE + i];
+	if (!game || !gsUiSkinned() || row < 0 || row >= games[game - 1].count) {
+		return;
+	}
+	if (!gsSkinEnemyDrawn(cart, game, GS_FIRST_ENEMY + row)) {
+		/* Algunas formas de los jefes no lo llevan: vale el de otra con su nombre */
+		for (i = 0; i < orderCount; ++i) {
+			if (!strcmp(names[order[i]], names[row]) && gsSkinEnemyDrawn(cart, game, GS_FIRST_ENEMY + order[i])) {
+				row = order[i];
+				break;
+			}
+		}
+	}
+	gsUiEnemy(cart, cartSize, game, GS_FIRST_ENEMY + row, x, y, w, h, dark);
+}
+
+void gsBestiaryDjinni(int element, int x, int y, int w, int h, bool dark) {
+	/* El primero de cada elemento: hay uno por combate, todos iguales */
+	static const u8 first[2][4] = { { 158, 161, 165, 168 }, { 9, 23, 38, 52 } };
+	if (game) {
+		gsUiEnemy(cart, cartSize, game, first[game - 1][element], x, y, w, h, dark);
+	}
+}
+
+static void _drawList(struct GUIFont* font, const struct GsBestiaryView* view, const u16* list, int n, const u16* heads, int count) {
+	int i;
+	gsUiWindow(0, HEAD_H, 320, STRIP_Y - HEAD_H);
+	for (i = 0; i < PAGE && view->page * PAGE + i < count; ++i) {
+		int at = view->page * PAGE + i;
+		int row = list[heads[at]];
+		int last = (at + 1 < count ? heads[at + 1] : n) - 1;
+		int forms = last - heads[at] + 1;
 		int x = i / ROWS * 160;
-		int y = HEAD_H + i % ROWS * ROW_H + 15;
+		int y = HEAD_H + i % ROWS * ROW_H;
+		int h = i % ROWS == ROWS - 1 ? STRIP_Y - y : ROW_H;
 		char level[16];
 		int chance = view->item ? _chance(row, view->item) : 0;
 		if (chance == 1) {
@@ -339,11 +416,21 @@ static void _drawList(struct GUIFont* font, const struct GsBestiaryView* view, c
 		} else if (chance) {
 			snprintf(level, sizeof(level), "1/%i", _oneIn(chance));
 		} else {
-			snprintf(level, sizeof(level), gsT("Nv %i"), _row(row)[OFF_LEVEL]);
+			int low = _row(row)[OFF_LEVEL];
+			int high = _row(list[last])[OFF_LEVEL];
+			if (high > low) {
+				snprintf(level, sizeof(level), gsT("Nv %i-%i"), low, high);
+			} else {
+				snprintf(level, sizeof(level), gsT("Nv %i"), low);
+			}
 		}
-		int room = 138 - gsUiWidth(font, level, strlen(level));
-		gsUiText(font, x + 9, y, GUI_ALIGN_LEFT, COL_TEXT, "%.*s", gsUiFit(font, names[row], room), names[row]);
-		gsUiText(font, x + 152, y, GUI_ALIGN_RIGHT, COL_LABEL, "%s", level);
+		gsUiPanel(x, y, 160, h, BTN_ON);
+		gsBestiaryPicture(row, x + 5, y + 3, THUMB_W, h - 6, false);
+		gsUiText(font, x + THUMB_W + 10, y + 13, GUI_ALIGN_LEFT, COL_TEXT, "%.*s", gsUiFit(font, names[row], 154 - THUMB_W - 10), names[row]);
+		gsUiText(font, x + THUMB_W + 10, y + 25, GUI_ALIGN_LEFT, chance ? COL_GOLD : COL_TEXT, "%s", level);
+		if (forms > 1) {
+			gsUiText(font, x + 152, y + 25, GUI_ALIGN_RIGHT, COL_GOLD, "x%i", forms);
+		}
 	}
 }
 
@@ -428,7 +515,7 @@ static void _drawFoe(struct GUIFont* font, int row) {
 	char level[16];
 	snprintf(level, sizeof(level), gsT("Nv %i"), p[OFF_LEVEL]);
 	gsUiWindow(0, 0, PICTURE_W, ELEMENTS_Y);
-	gsUiEnemy(cart, cartSize, game, FIRST_ENEMY + row, 4, 4);
+	gsBestiaryPicture(row, 4, 4, GS_ENEMY_W, GS_ENEMY_H, false);
 	gsUiWindow(PICTURE_W, 0, 320 - PICTURE_W, TITLE_H);
 	gsUiTitle(font, PICTURE_W + 10, 17, GUI_ALIGN_LEFT, COL_TEXT, names[row]);
 	gsUiText(font, 310, 17, GUI_ALIGN_RIGHT, COL_GOLD, "%s", level);
@@ -447,7 +534,9 @@ static void _drawFoe(struct GUIFont* font, int row) {
 void gsBestiaryDraw(struct GUIFont* font, const struct GsBestiaryView* view) {
 	u16 list[GS_FOES_MAX];
 	int n = _list(view, list);
-	int pages = (n + PAGE - 1) / PAGE;
+	u16 heads[GS_FOES_MAX];
+	int count = _heads(view, list, n, heads);
+	int pages = (count + PAGE - 1) / PAGE;
 	bool one = view->picked >= 0 && view->picked < n;
 	bool many = one ? n > 1 : pages > 1;
 	char text[48];
@@ -456,7 +545,7 @@ void gsBestiaryDraw(struct GUIFont* font, const struct GsBestiaryView* view) {
 		_drawFoe(font, list[view->picked]);
 		snprintf(text, sizeof(text), gsT("%i de %i"), view->picked + 1, n);
 	} else {
-		_drawList(font, view, list, n);
+		_drawList(font, view, list, n, heads, count);
 		gsUiWindow(0, 0, 320, HEAD_H);
 		if (view->item) {
 			if (!gsTextRead(items + view->item, text, sizeof(text))) {
@@ -476,8 +565,14 @@ void gsBestiaryDraw(struct GUIFont* font, const struct GsBestiaryView* view) {
 		gsUiText(font, 160, 100, GUI_ALIGN_HCENTER, COL_LABEL, "Aún no has derrotado a nadie");
 	}
 	gsUiWindow(0, STRIP_Y, PREVIOUS_X, STRIP_H);
-	gsUiText(font, 10, STRIP_Y + 18, GUI_ALIGN_LEFT, COL_TEXT, "%s", text);
-	if (!one && many) {
+	if (one || !many) {
+		gsUiText(font, 10, STRIP_Y + 18, GUI_ALIGN_LEFT, COL_TEXT, "%s", text);
+	} else {
+		int track = PREVIOUS_X - 66;
+		int thumb = track / pages > 12 ? track / pages : 12;
+		gsRect(10, STRIP_Y + 11, track, 6, 0xFF281800);
+		gsRect(10 + (track - thumb) * view->page / (pages - 1), STRIP_Y + 9, thumb, 10, 0xFFFFFAFF);
+		gsRect(11 + (track - thumb) * view->page / (pages - 1), STRIP_Y + 10, thumb - 2, 8, 0xFFE7A629);
 		gsUiText(font, PREVIOUS_X - 10, STRIP_Y + 18, GUI_ALIGN_RIGHT, COL_LABEL, "%i/%i", view->page + 1, pages);
 	}
 	for (i = 0; i < 2; ++i) {

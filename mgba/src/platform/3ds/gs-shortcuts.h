@@ -66,6 +66,8 @@ struct GsQuickView {
 
 /* game: 1 o 2; 0 si no es un juego compatible. keep: se vuelve de la pausa al mismo juego. */
 void gsShortcutsLoadGame(struct mCore* core, int game, unsigned spellNames, const u8* rom, size_t romSize, bool keep);
+/* Otra vez las tablas: la torre pone Psinergias nuevas en la ROM */
+void gsSpellsReload(int game, const u8* rom, size_t romSize);
 
 /* Antes de abrir el menu de mGBA o de salir: deja la memoria del juego como estaba */
 void gsShortcutsPause(struct mCore* core);

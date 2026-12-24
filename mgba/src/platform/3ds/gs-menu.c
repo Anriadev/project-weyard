@@ -56,6 +56,7 @@ static const char* const words[][2] = {
 	/* Avisos */
 	{ "Loading...", "Cargando..." },
 	{ "Load failed!", "No se pudo abrir" },
+	{ "Leave the tower first", "Sal antes de la torre" },
 	{ "Reading folder...", "Leyendo la carpeta..." },
 	{ "Reset the game?", "¿Reiniciar el juego?" },
 	{ "Load this state?", "¿Cargar este estado?" },

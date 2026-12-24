@@ -472,7 +472,8 @@ desde el mapa o el combate vuelven allí (`backTab`, `_leaveList`). El personaje
 ## Nombre y portada
 
 La app se llama **Project Weyard** (`build.sh`: nombre del menú HOME y archivos `dist/ProjectWeyard.*`; el identificador `0xF6512` es el de antes, así
-que se instala encima). Fondo, título e icono propios: `tools/portada/pinta.py` los pinta por capas (necesita numpy y scipy; con `CAPAS="logo icono"` solo esas) y `tools/portada/empaqueta.py` los pasa a `gs-cover.bin`.
+que se instala encima). Fondo, título e icono propios: `tools/portada/pinta.py` los pinta por capas (necesita numpy y scipy;
+con `CAPAS="logo icono"` solo esas) y `tools/portada/empaqueta.py` los pasa a `gs-cover.bin`.
 Si cambia una imagen hay que ejecutar los dos y compilar; el icono lo recoge solo `tools/portada.py`.
 
 `gs-cover.c` mueve las capas en la pantalla inicial (rayos, fuego de los faros, motas, destello) y, con la palanca 3D subida, pinta un segundo ojo;
@@ -490,3 +491,108 @@ HOME; para verlo, `tools/portada/vercartel.py <banner.bnr> <salida.png>` desde l
 
 El sonido del cartel es una fanfarria original: `tools/portada/melodia.py` la compone y sintetiza en `melodia.wav` (32 kHz, estéreo; el menú admite 3 segundos) y
 `cwav()` de `tools/portada.py` la mete en el banner. Para cambiarla: editar las notas, ejecutar `melodia.py` (necesita numpy) y compilar.
+
+Imagen promocional: `tools/portada/promo.py docs/promo/project-weyard.png` (1920 x 1080). La consola (`tools/portada/consola.png`) sale de una imagen que aportó
+el usuario; paisaje y emblema son propios. Las pantallas son `docs/promo/arriba.png` y `docs/promo/abajo.png`, de cualquier tamaño; sin `arriba.png` se usa la portada.
+
+## Torre de Weyard (gs-tower.c, gs-towerhub.c, gs-towerpage.c) y equipo propio (gs-gear.c)
+
+Solo en el segundo juego, inglés y español (entre corchetes, la dirección española si no es la de `gsRegionData`).
+
+- **Empezar un combate:** en calma, escribir el número de formación en el estado del campo (puntero en `0x0300006C`, +356, s16). El juego hace la transición y vuelve solo. Antes hay que mirar que +340..+366 esté a cero: ahí deja el juego lo que tiene pendiente.
+- **Estado principal** (`0x02000420`): +8 escena y entrada de vuelta, +0x12 lo mismo para una derrota (−1: el último templo), +0x16 fondo del combate, +0x2E música, +0x6B tipo (2: sin huida), +0x76 resultado (−1 derrota, 999 huida).
+- **Marcas:** 0x160 sin encuentros, 0x17C no se puede guardar, 0x17E sala de la arena (el menú solo deja los ajustes; la torre la apaga).
+- **Formaciones** `0x12CE7C` [`0x12CE94`], 660 de 24 bytes: 5 enemigos u16, mínimos, máximos, colocación. La 1 es un Djinni que no sale nunca: ahí se copia la elegida. De la 245 en adelante son las de andar; las anteriores son jefes con guion (la 67 y la 114, Poseidón, es invulnerable) y una por enemigo para pruebas: muchas son de enemigos del primer juego que aquí **no tienen dibujo**.
+- **Enemigos** `0xB9E7C`, 76 bytes: nivel +15, PV +16, PP, ataque, defensa, agilidad +24, monedas +66, objeto +68, probabilidad +70, experiencia +72. Se escalan en la ROM de la memoria y se dejan como estaban al acabar. Las curvas (`_scale`) están ajustadas a los enemigos del juego. Acciones por turno en +27.
+- **Bando de los Djinn:** el juego pone a los Djinn enemigos (ids 9-66, unidad +298) del lado del grupo porque siempre pelean solos; con compañía no se retiran al caer y el combate no acaba. La torre los pasa al bando enemigo en cada fotograma. Agatio y Karst, filas 102 y 105, no pueden bajar de 1 PV: se usan la 103 y la 106. El escudo de Poseidón es el byte 2152 del estado de batalla (puntero `0x03000024`).
+- **Regeneración** de los enemigos (+28): se cuenta de diez en diez PV por turno.
+- **La partida queda a salvo:** al entrar se guarda en memoria el estado entero y al salir o cerrar el juego se carga. Dentro no hay guardado automático (`holdAutosave`), ni ranuras, ni estados. La marca `WTWR` y un número en `0x020003A0` (sin uso) avisan de que se ha cargado otra cosa: entonces la subida se acaba.
+- **Lo que dura** va en `weyard-tower.sav`, junto a `config.ini` (`struct Kept`): los ocho personajes, objetos, Djinn, invocaciones, fragmentos, récord y premios entregados. En `config.ini`, solo `towerFloor`, para la pantalla de inicio. Se escribe en `.new` y se renombra.
+- **Pisos, tienda e inventado:** los reparte `tools/torre/pisos.py` (`gs-towerfloors.h`, `gs-towergear.h`): 200 pisos, jefe cada 5, punto de guardado cada 10, los 235 enemigos distintos con dibujo; 48 objetos (8 son «eternos», pasados los 200), 24 Psinergias (3 por personaje) y 8 Djinn nuevos, en filas vacías. Los textos e iconos van entre `0xF7A000` y `0xFB7E00` de la ROM en memoria. `gsTextReplace` solo puede escribir parejas de letras que ya salgan en algún texto del juego.
+- **Se entra** desde la pantalla de inicio (`gsTowerEnterSoon`): en cuanto hay una partida abierta y en calma.
+
+### Recibidor (gs-towerhub.c, tools/torre/guiones.c)
+
+- Es la sala de la arena del juego, escena 312 (entrada 1, la puerta; 0, delante de la reja). Se llega escribiendo escena y entrada en el estado principal y −1 en +344 del estado del campo.
+- Sus guiones se cambian en la tabla de la sala, en RAM `0x0200A144` [+0x18], 12 bytes por fila, valor en +8. Los nuestros están en C, `guiones.py` los compila a `gs-towerscripts.h` y van en `0xFB8000` de la ROM en memoria; llaman a las rutinas del juego por la tabla de `0xFB7E00`. **Las rutinas del juego no conservan r4**: se compila con `-fcall-used-r4`.
+- Los guiones y la torre se hablan por el buzón de `0x020003A8` (sin uso). Cada frase admite un solo número.
+- Los diálogos sustituyen a otros del juego solo mientras se está dentro (`gsHubOpen` cambia los punteros de tres grupos de textos).
+- **Tienda:** la del juego, entera (comprar, vender y reparar), con la fila 0 de su tabla (`0x10C3F4` [`0x110408`], 66 bytes por fila). Dentro, las monedas (`0x02000250`) son los fragmentos.
+- La sala cura del todo al llegar: `_finish` apunta los PV y PP y `_welcome` los repone, más un 10 % (60 % tras un jefe). El sanador cobra 5 + 2 por piso.
+- **Tablero de encima de la reja:** `0x02000510` (u16), hasta 999; solo se pinta al cargar la sala.
+
+### Dificultad
+
+El grupo empieza en el nivel 5. Nivel de los enemigos: `5 + 85·((piso−1)/199)^0,8`. Las curvas llevan cada dato a ese nivel y `_most` pone el tope (los jefes de un piso se reparten la vida); los enemigos normales suben además un 0,25 % de vida y un 0,15 % de ataque por piso. Medido en el PC con grupos equipados como al llegar a cada piso: los 200 pisos se pueden terminar en los dos idiomas; solo pulsando «Atacar» ganan los jefes grandes (95, 100, 130, 190); con curas y daño de magias simulados caen todos los medidos, salvo el 190, que cae en una de dos pruebas. Los pisos retocados a mano están en `mercies`, y la cura de los enemigos se limita a 1/12 de su vida. Es una simulación, no una persona jugando.
+
+### Reglas, paradas, recompensas y torre sin fin
+
+- **Pisos con regla** (`_rule`, desde el 13): los acabados en 3 y 8; pasado el 200, también en 6. Sin Djinn, sin Psinergia, acero, rápidos, veneno, oro y uno por elemento. `_twist` aplica regla, ayuda, vuelta sin fin y `mercies`.
+- **Sin Djinn:** no basta con borrar la máscara de los que se tienen; se quitan de verdad (máscaras, cuentas y recuperación en `SIDE`), se recalcula y se devuelven al acabar (`_sleep`/`_wake`).
+- **Elementos de los enemigos:** tabla `0xC6684`, 24 bytes por fila; poder en +8 y resistencia en +10, alternados por elemento. La fila de cada enemigo es el byte +42; el +43 lleva una marca aparte (leer los dos juntos pisa otra tabla).
+- **Paradas:** piso acabado en 2, cofre (solo la primera vez); en 4, mercader raro; en 7, fuente que cura del todo.
+- **Tras un jefe** (`_offer`/`_choose`): objeto, fragmentos o ayuda hasta el siguiente punto de guardado; la ayuda se pierde al caer. Hasta elegir no se sigue subiendo. Sin hueco, la oferta espera.
+- **Diario:** enemigos y jefes de la torre, 18 logros y mejor tiempo por jefe. El juego no lleva una cuenta de turnos fiable: se mide en fotogramas de combate.
+- **Sin fin** (201 a 999): `_like` baraja los 200 pisos en cada vuelta, siempre igual (jefes con jefes; los dragones, cada 100; el 999 es el dragón final). +0,15 % de vida por piso (el tope de PV del juego es 16383). El mercader vende ahí los seis objetos que suben datos, a 5000. Objetos «eternos» cada 25 pisos, del 225 al 400.
+- **`weyard-tower.sav`** creció de 3000 a 3276 bytes; los antiguos se aceptan y se amplían.
+- **Tienda:** fila = 32 objetos + tipo u16 (0 objetos, 1 armas, 2 armaduras, 3 especial). El tipo 0 usa las frases 4770 en adelante (+467 en español), no las 4684. Solo se reparan los objetos con el byte +12 de su fila a 2 (los que pueden romperse); con los demás el tendero se niega, como en el juego.
+- El guion de la reja avisa a la torre (`WANT_CLIMB`) **antes** de abrirla: si no, una A de más abre el menú del juego y la subida se queda a medias.
+- **Fuerza de cada jefe** (`forces`, y `lateForces` del 201 al 400): ataque, poder de sus habilidades y de su elemento; desde 150, un turno más, y otro cada 50. Después del 400 sube un 0,35 % por piso; los enemigos normales sin fin empiezan en 1,6. Se calibró jefe a jefe midiendo el daño que hace en un combate entero (en % de la vida de cuatro): objetivo de 50 a 235 entre el 5 y el 200, y de 210 a 280 en la primera vuelta. Un piso normal hace unos 30. Desde el 500 aproximadamente, un grupo sin mejoras ni objetos eternos pierde.
+- **Combates interminables:** se cambian por un ataque los efectos de habilidad 0x57 (Danza regenerativa) y, pasado el 60, 0x32 y 0x33 (pedir refuerzos). Las esferas del Mago Estelar (370-373) no reciben turnos extra.
+- **Billetes de juego:** la rutina de la tienda que los da (`shopTicket`) se anula dentro de la torre.
+
+### Dibujos de enemigos e iconos en la interfaz
+
+- `gsUiEnemy` guarda los 16 últimos en una textura aparte (256 × 512, se crea al usarse), los encoge si no caben y puede pintar solo la sombra. En una pantalla no puede haber más de 16.
+- Djinn por su número de enemigo: GS1 158, 161, 165, 168; GS2 9, 23, 38, 52 (Venus, Mercurio, Marte, Júpiter).
+- GS2: las filas 350, 362-364, 366, 367 y 369 (formas del jefe final) no llevan dibujo; `gsBestiaryPicture` usa el de otra con el mismo nombre.
+- Iconos de las reglas, ayudas y logros de la torre: por su número de objeto o de Psinergia, en `gs-towerpage.c`. Los de fragmento, estrella y demás son del segundo juego (la torre solo existe en él).
+- Panel de combate: `_foeH` da la altura de cada enemigo según cuántos sean (62, 50 o 37 puntos); derribado sale en sombra.
+- Bestiario: `order` deja seguidas las filas del mismo nombre y la lista enseña una por nombre (`_heads`), con cuántas formas hay; las fichas se recorren todas. Los recuentos no cambian.
+- Torre: `TOWER_PAGE_HELP` sale sola una vez por sesión mientras no haya récord; luego, en Diario > Ayuda.
+
+### Resumen de tramo de la torre
+
+- `struct GsTowerLap` (en memoria, no en el archivo) acumula lo del tramo en curso: pisos, segundos de combate, enemigos, fragmentos (premio, cofre y recompensa elegida), experiencia, nivel antes y despues y lo conseguido. Empieza con el primer combate y se borra al perder, al cambiar de tramo o al empezar el siguiente.
+- `gsTowerLap()` lo da solo con el tramo superado y la recompensa del jefe ya elegida; `gsTowerCalls()` hace que el panel salte a la torre.
+- El mejor tiempo de cada uno de los 20 primeros tramos va en `Kept.laps`, dentro de los 64 bytes libres: el archivo mide lo mismo y los de antes valen.
+- `gsSpellsReload()` vuelve a leer la tabla de Psinergias despues de `gsTowerLoadGame`, que pone las suyas; antes sus iconos salian mal en el panel.
+
+### Reto diario de la torre
+
+- Un combate al dia, aparte de la subida: no cambia piso, tramo, ayuda ni PV y PP. Se abre con el piso 10 superado y empieza desde la pagina (`gsTowerDare`), sin pasar por el circulo.
+- Dentro de `gs-tower.c` es el piso `DAILY` (2000): `_like`, `_isBoss` y `_rule` salen del dia (`time() / 86400`, la consola da hora local) y la fuerza, de `kept.height`, el record que habia al ver el reto por primera vez ese dia. Las diez reglas salen en diez dias, sin repetir de un dia a otro.
+- Premio: `DAILY_PAY` (5) pisos, +10 % por dia seguido hasta siete, y cada siete un objeto que sube un dato (191-196). Con todo lleno, el doble de fragmentos.
+- En el archivo: `day`, `height`, `dayWon`, `streak`, `streakBest`, `dailies`, 12 de los 24 bytes que quedaban libres.
+- Los dialogos nuevos son los tres ultimos de `more` en `gs-towerhub.c`; el guion `report` se compila con `tools/torre/guiones.py`.
+- El reloj de la consola se puede cambiar.
+
+### Coleccion de la torre
+
+- `_fillAlbum()` (gs-tower.c) junta al cargar el juego las 423 piezas: 319 objetos (tienda, jefes y los que suben un dato), 24 Psinergias inventadas y 80 Djinn, con el sitio de donde sale cada una. `gsTowerAlbum()` las da por clases.
+- No añade nada al archivo: sale de `kept.found`, `kept.djinn` y las Psinergias aprendidas del grupo.
+- Paginas `TOWER_PAGE_ALBUM` y `TOWER_PAGE_SHELF`, desde el diario, que ahora son cuatro botones de dos en dos.
+
+### Mejorar equipo en la torre
+
+- El juego solo guarda de cada pieza su numero, asi que las mejoras (0 a 5) van por objeto y valen para todas las iguales. `gsGearForge()` cambia su fila en la ROM en memoria: +5 % de ataque y defensa por mejora, y al menos un punto. `gsGearOpen(false)` la deja como estaba.
+- Precio: el de la tienda x (mejora siguiente) / 2; de +0 a +5, siete veces y media el precio.
+- `Kept.forged`: medio byte por objeto, al final. El archivo pasa de 3276 a 3532 bytes; se siguen leyendo los de 3276 y los de la primera version. Una version anterior del programa NO lee los de 3532.
+- Pagina `TOWER_PAGE_FORGE`, la otra pestaña de la tienda.
+
+### Modo dificil de la torre
+
+- `Kept.hard` y `Kept.medals` (40 bits), sacados de `later`: el archivo mide lo mismo. Se abre con el record en 10 o mas.
+- Enemigos: PV x1,35, ataque y magia x1,2 (`_force`), agilidad x1,1. `_hurry` usa `_baseForce`: no gana turnos. El reto diario no cambia (`_hard(DAILY)` es falso).
+- Premios: fragmentos del combate x2; la primera medalla de cada jefe da la recompensa como si fuera nuevo (`kept.fresh` bit 1).
+- `gsTowerHard()`: a medio tramo vuelve a su principio. Boton arriba en la pagina principal; medallas en Jefes; 4 logros mas (24).
+- Medido con el robot que solo ataca (sin Psinergia, Djinn ni mejoras): recibe entre 1,1 y 2,2 veces mas. En dificil pierde en los jefes 75, 175, 200, 250 y 300.
+
+### Pulido de la torre: copia, ayuda y dificultad
+
+- **Copia del avance**: si `weyard-tower.sav` es de una version anterior (3000 o 3276 bytes), antes de escribir el nuevo se copia a `weyard-tower-<bytes>.sav` (`_keepOlder`). Para volver a la version anterior: quitar el nuevo y devolverle el nombre a la copia.
+- **Ayuda**: dos paginas de siete lineas (`HELP_ROWS`, `HELP_PAGES`).
+- **Medidas**: el simulador compartia la carpeta de guardado entre peleas simultaneas, asi que las cifras anteriores tomadas en paralelo no son fiables (las de "Dificultad" y "Modo dificil" pueden estar afectadas). Ahora cada pelea va en su carpeta (`una.sh`) y con azar distinto (`AZAR`).
+- Jefe del 250 (indice 37, el del 190): `lateForces` 237 -> 140; antes se perdia siempre. En dificil, el dragon final (piso 200 y sus vueltas) sube la mitad que los demas (`_harder`): vida x1.175, fuerza x1.1.
+- Normal sin mejoras, 2 o mas peleas por jefe: del 5 al 400 se ganan todos al menos una vez; a veces se pierden 190, 275, 300 y 350. Mejoras +5: entre un 10 y un 20 % menos de daño. Dificil +0: 75 y 100 ganados, 200, 250 y 300 a veces.
+- El 140 (Mago Estelar) puede eternizarse si solo se le pega a el: cura y se protege con las esferas. No es un cuelgue.

@@ -17,6 +17,9 @@
 #define MAX_SYMBOLS 96
 #define MAX_TREE_BITS 0x4000
 #define NEW_LINE 3
+#define GS_TEXT_DEPTH 40
+#define GS_TEXT_BYTES 128
+#define GS_TEXT_LENGTHS 0x200
 
 static const uint8_t* rom = NULL;
 static uint32_t romSize;
@@ -165,4 +168,112 @@ bool gsTextRead(unsigned message, char* out, size_t outSize) {
 		}
 	}
 	return false;
+}
+
+/* Camino hasta next en el arbol que sigue a previous: un bit por rama, 1 a la derecha. -1 si no esta. */
+static int _path(uint32_t previous, uint32_t next, uint8_t* path) {
+	uint32_t context = contexts + (previous >> 8) * 8;
+	uint32_t tree = _r32(context) - ROM_BASE + _r16(_r32(context + 4) - ROM_BASE + (previous & 0xFF) * 2);
+	uint32_t leaf = 0;
+	uint32_t treeBit;
+	int depth = 0;
+	for (treeBit = 0; tree < romSize && treeBit < MAX_TREE_BITS;) {
+		if (!_bit(tree, treeBit++)) {
+			if (depth == GS_TEXT_DEPTH) {
+				return -1;
+			}
+			path[depth++] = 0;
+			continue;
+		}
+		uint32_t at = tree - (leaf + (leaf >> 1));
+		uint32_t high = _r8(at - 1);
+		uint32_t low = _r8(at - 2);
+		if ((leaf & 1 ? ((high & 0xF) << 8) | low : (high << 4) | (low >> 4)) == next) {
+			return depth;
+		}
+		++leaf;
+		while (depth && path[depth - 1]) {
+			--depth;
+		}
+		if (!depth) {
+			return -1;
+		}
+		path[depth - 1] = 1;
+	}
+	return -1;
+}
+
+/* text: un byte por letra, como en los juegos. Devuelve los bytes escritos, o 0 si alguna pareja de
+ * letras no sale nunca en los textos del juego y no se puede escribir. */
+static size_t _encode(const char* text, uint8_t* out, size_t room) {
+	uint8_t path[GS_TEXT_DEPTH];
+	uint32_t previous = 0;
+	size_t bits = 0;
+	do {
+		int depth = _path(previous, (uint8_t) *text, path);
+		int i;
+		if (depth < 0 || (bits + depth + 7) / 8 > room) {
+			return 0;
+		}
+		for (i = 0; i < depth; ++i, ++bits) {
+			if (!(bits & 7)) {
+				out[bits >> 3] = 0;
+			}
+			out[bits >> 3] |= path[i] << (bits & 7);
+		}
+		previous = (uint8_t) *text;
+	} while (*text++);
+	return (bits + 7) / 8;
+}
+
+uint32_t gsTextBank(unsigned message) {
+	return banks + (message >> 8) * 8;
+}
+
+size_t gsTextReplace(uint8_t* cart, uint32_t to, size_t room, const struct GsTextChange* changes, int count) {
+	uint8_t text[GS_TEXT_BYTES];
+	uint32_t bank = banks + (changes[0].message >> 8) * 8;
+	uint32_t data = _r32(bank) - ROM_BASE;
+	uint32_t lengths = _r32(bank + 4) - ROM_BASE;
+	/* Primero las 256 longitudes, que ocupan como mucho esto, y detras los textos */
+	uint32_t lengthsTo = to;
+	uint32_t dataFrom = to + GS_TEXT_LENGTHS;
+	uint32_t dataTo = dataFrom;
+	int i, j;
+	if (cart != rom || to + room > romSize || room < GS_TEXT_LENGTHS) {
+		return 0;
+	}
+	for (i = 0; i < 256; ++i) {
+		const uint8_t* from = &rom[data];
+		size_t length = 0;
+		uint32_t part;
+		do {
+			part = _r8(lengths++);
+			length += part;
+		} while (part == 0xFF && lengths < romSize);
+		data += length;
+		for (j = 0; j < count; ++j) {
+			if (changes[j].message == (changes[0].message & ~0xFF) + i) {
+				length = _encode(changes[j].text, text, sizeof(text));
+				from = text;
+				if (!length) {
+					return 0;
+				}
+			}
+		}
+		if (data > romSize || dataTo + length > to + room || lengthsTo + length / 0xFF + 1 > dataFrom) {
+			return 0;
+		}
+		memcpy(&cart[dataTo], from, length);
+		dataTo += length;
+		for (; length >= 0xFF; length -= 0xFF) {
+			cart[lengthsTo++] = 0xFF;
+		}
+		cart[lengthsTo++] = length;
+	}
+	for (i = 0; i < 4; ++i) {
+		cart[bank + i] = (dataFrom + ROM_BASE) >> (i * 8);
+		cart[bank + 4 + i] = (to + ROM_BASE) >> (i * 8);
+	}
+	return dataTo - to;
 }

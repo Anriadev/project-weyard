@@ -16,12 +16,15 @@
 enum GsCommand {
 	CMD_PSYNERGY = 1,
 	CMD_ITEM = 2,
+	CMD_LEAVE = 4,
 	CMD_STATUS = 7,
+	CMD_FIGHT = 14,
 	CMD_DJINN = 15,
 	CMD_SUMMON = 16,
 	CMD_CONTINUE = 22,
 	CMD_GUIDE = 23,
 	CMD_MONSTER = 28,
+	CMD_COINS = 32,
 	CMD_FAST = 36,
 	CMD_SAVE = 41,
 	CMD_SCREEN = 43,
@@ -63,6 +66,8 @@ bool gsSkinHead(const uint8_t* rom, size_t size, int game, GsSkinPut put, void* 
 /* Gema dorada, con un borde oscuro, para señalar los tesoros */
 bool gsSkinGem(const uint8_t* rom, size_t size, int game, GsSkinPut put, void* context);
 /* Dibujo de combate de un enemigo (su numero en el juego), centrado en GS_ENEMY_W x GS_ENEMY_H */
+/* false: el juego no le puso dibujo */
+bool gsSkinEnemyDrawn(const uint8_t* rom, int game, int enemy);
 bool gsSkinEnemy(const uint8_t* rom, size_t size, int game, int enemy, GsSkinPut put, void* context);
 bool gsSkinTitle(const uint8_t* rom, size_t size, int game, GsSkinPut put, void* context);
 
