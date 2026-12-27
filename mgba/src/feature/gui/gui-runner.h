@@ -68,6 +68,8 @@ struct mGUIRunner {
 	struct mGUIAutosaveContext autosave;
 #endif
 	bool holdAutosave;
+	bool alone; // Neither read nor write the saves, states and cheats of this ROM
+	bool finish; // Set by the frontend to leave the game
 
 	struct mInputMap guiKeys;
 	struct mCoreConfig config;

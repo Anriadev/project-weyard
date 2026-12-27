@@ -6,6 +6,10 @@ Escribe gs-towerdata.h. De la ROM solo se miran los numeros de cada fila (nivel,
 ordenar; en el archivo van numeros de fila y textos nuestros, nada del juego."""
 import struct, sys, pathlib
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import iconos, objetos
+import hechizos
+
 rom = open(sys.argv[1], "rb").read()
 ENEMIES, ITEMS, ABILITIES, SPRITES, SIZES = 0xB9E7C, 0xB2364, 0xB7C14, 0x130D0C, 0x300000
 FLOORS, KINDS = 200, 5
@@ -81,15 +85,18 @@ for f in range(1, FLOORS + 1):
 fought = {r for rows, _ in floors for r in rows}
 
 # --- Djinn: los 72 del juego y los 8 nuestros; e invocaciones ---
-djinn = {}
-order = [e * 20 + n for n in range(18) for e in (0, 2, 3, 1)]
+# Uno de cada elemento para empezar y uno por jefe. Los otros 36 no tienen piso (gs-tower.c): salen en
+# los eventos, en el modo dificil y en la ruleta.
+djinn = dict(zip((1, 2, 3, 4), (0, 40, 60, 20)))
 OURS = dict(zip(range(50, 200, 20), [18, 58, 78, 38, 19, 59, 79, 39]))
-free = [f for f in range(5, FLOORS - 7) if f not in OURS]
-places = [1, 2, 3, 4] + [free[i * len(free) // 68] for i in range(68)]
-djinn = dict(zip(places, order))
 djinn.update(OURS)
-assert len(djinn) == 80 and sorted(djinn.values()) == [e * 20 + n for e in range(4) for n in range(20)]
-summons = dict(zip((25, 40, 55, 75, 85, 105, 115, 125, 145, 155, 165, 180, 195), range(16, 29)))
+guards = [f for f in range(5, FLOORS + 1, 5) if f not in OURS]
+djinn.update(zip(guards, [e * 20 + n for n in range(1, 17, 2) for e in (0, 2, 3, 1)]))
+assert len(djinn) == len(set(djinn.values())) == 44
+# Las cuatro primeras se saben al empezar; las demas las guardan jefes, de la que menos cuesta a la que mas
+summons = dict(zip((10, 15, 20, 30, 35, 45, 50, 60, 65, 70, 80, 90), range(4, 16)))
+summons.update(zip((25, 40, 55, 75, 85, 105, 115, 125, 145, 155, 165, 180, 195), range(16, 29)))
+assert len(summons) == 25 and all(f in BOSSES for f in summons)
 
 # --- Objetos nuevos: uno por jefe ---
 WEAPON, ARMOR, SHIELD, HELM, BOOTS, RING, SHIRT = 1, 2, 3, 4, 5, 8, 9
@@ -155,14 +162,63 @@ assert len(GEAR) == 48 and len({g[0] for g in GEAR}) == 48
 for g in GEAR:
     assert not any(item(g[0])), g
 
+# Sus dibujos, en el mismo orden: forma, metal, detalle, gema y destello
+LOOKS = """tunic leaf wood gold|dagger leaf wood green|axe steel wood red|orb fire wood red|armlet bronze gold red|tiara ice gold blue
+boots void wood pink|star rose wood red|saber ice gold gold|robe sea gold blue|vest gold bronze red|kite leaf gold green|glove gold wood red
+feather leaf bone green|ringskull leaf gold green|wand storm gold gold|visor leaf bronze gold|halberd ice wood blue|plate fire gold red
+flamb blood gold red|hood fire wood gold|flanged blood dark red|gown sea rose pink|plate gold steel red|rapier pearl steel white|orb gold sea blue
+mirror fire gold red|crown violet gold gold|winged fire gold gold|twinaxe rose dark pink|signet gold gold gold|coat pearl ice blue
+wings fire gold red|hammer violet dark red|coil blood gold red|dragonmail void violet pink|mantle void rose pink|ringtwin ice violet blue
+serpent gold wood green|crystal void violet pink
+vest gold leaf green 1|moon pearl gold gold 1|laurel gold pearl red 1|bloom gold steel red 1|tower gold ice blue 1|broad gold pearl blue 1
+ringstar pearl gold gold 1|axe gold pearl red 1""".replace("\n", "|").split("|")
+assert len(LOOKS) == 48, len(LOOKS)
+FLOOR_OF = [k * 5 for k in range(1, 49)]
+KIND_OF = {LONG: "Long Sword", LIGHT: "Light Blade", MACE: "Mace", STAFF: "Staff"}
+
+# --- La segunda tanda (objetos.py): los que dan los jefes de mas arriba van delante, seguidos de los que se venden ---
+BLOW_ROWS = dict(zip(objetos.BLOWS, [*range(241, 250), *range(271, 286)]))
+order = objetos.NEW[objetos.SHOP:] + objetos.NEW[:objetos.SHOP]
+bosses = len(order) - objetos.SHOP
+assert bosses == 16
+sold = [[] for _ in range(objetos.PARTS + objetos.LATE_PARTS)]
+for k, (n, row) in enumerate(zip(order, objetos.ROWS)):
+    kind, look, blow, effects, en, an, es = n
+    late = k - bosses
+    # Cada efecto cabe en un byte con signo: lo que pasa de ahi ocupa otro hueco, si queda
+    split = []
+    for left, (e, amount) in enumerate(effects):
+        most = 125 * (1 + 4 - len(effects) - (len(split) - left))
+        amount = min(amount, most)
+        while amount > 0:
+            split.append((e, min(amount, 125)))
+            amount -= 125
+    effects = split
+    assert len(effects) <= 4, n
+    part = late // 3 if late < objetos.PARTS * 3 else objetos.PARTS + (late - objetos.PARTS * 3) // 2
+    if late < 0:
+        floor = objetos.FIRST_LATE + k * objetos.LATE
+    else:
+        floor = part * 10 + 5
+        sold[part].append(row)
+    t, users = objetos.KINDS[kind][:2]
+    dEn, dEs = objetos.told(kind, blow, effects)
+    article = SOME if an > 3 else AN if en[0] in "AEIO" else A
+    GEAR.append((row, t, users, 0, 0, BLOW_ROWS[blow] if blow else 0, effects, article, en, an, es, dEn, dEs))
+    LOOKS.append(look + (" 1" if late < 0 or part >= 10 and k % 3 == 0 or part >= 20 else ""))
+    FLOOR_OF.append(floor)
+assert len({g[0] for g in GEAR}) == len(GEAR) == len(LOOKS) == len(FLOOR_OF)
+PRIZES = 48 + bosses
+drawings = [iconos.icon(*x[:4], spark=1 + k % 4 if len(x) > 4 else 0) for k, x in enumerate(map(str.split, LOOKS))]
+assert len({tuple(d) for d in drawings}) == len(drawings)
+
 # --- Lo que vende la tienda en cada tramo de diez pisos ---
 TYPES = (WEAPON, ARMOR, SHIELD, HELM, BOOTS, RING, SHIRT)
-FORGED = range(417, 428)  # las armas oxidadas, que solo valen para la forja
 CURSED, IMPORTANT = 1, 8
 stock = [[] for _ in range(FLOORS // 10)]
 power = {}
 for t in TYPES:
-    list_ = [i for i in range(1, 461) if item(i)[2] == t and not item(i)[3] & (CURSED | IMPORTANT) and i not in FORGED and struct.unpack_from("<H", item(i))[0] > 10]
+    list_ = [i for i in range(1, 461) if item(i)[2] == t and not item(i)[3] & (CURSED | IMPORTANT) and i not in objetos.ROWS and struct.unpack_from("<H", item(i))[0] > 10]
     strength = lambda i: (struct.unpack_from("<h", item(i), 8)[0] + item(i)[10], struct.unpack_from("<H", item(i))[0])
     list_.sort(key=strength)
     power[t] = [strength(i)[0] for i in list_]
@@ -172,8 +228,16 @@ most = max(map(len, stock))
 CONSUMABLES = [(180, 0, 9), (187, 0, 20), (181, 3, 15), (182, 8, 20), (189, 5, 20), (186, 9, 20), (183, 13, 20), (190, 17, 20)]
 for s, row in enumerate(stock):
     row[:0] = [i for i, a, b in CONSUMABLES if a <= s < b]
+for s in range(len(stock)):
+    stock[s] += sold[s]
+# En la torre sin fin se vende lo mejor de abajo y lo nuestro de los ultimos tramos
+for s in range(objetos.PARTS, len(sold)):
+    rows = [i for i, a, b in CONSUMABLES if b == 20] + [i for i in stock[objetos.PARTS - 1] if i not in [c[0] for c in CONSUMABLES]][-6:]
+    for back in range(5, -1, -1):
+        rows += sold[s - back] if s - back >= objetos.PARTS else []
+    stock.append(rows)
 WINDOW = max(map(len, stock))
-assert WINDOW <= 24, WINDOW
+assert WINDOW <= 32, WINDOW
 
 
 def at(list_, x):
@@ -185,7 +249,7 @@ def at(list_, x):
 def strong(kind, floor):
     """Lo que daria el juego en ese tramo, y un poco mas; al final, mas que nada de lo suyo."""
     value = at(power[kind], (floor + 8) / FLOORS)
-    return round(value * (1.04 + 0.16 * floor / FLOORS)) + 1
+    return round(value * (1.04 + 0.16 * min(floor, FLOORS * 1.2) / FLOORS + max(0, floor - FLOORS * 1.2) / 450)) + 1
 
 
 # --- Djinn inventados: numero, copia de, poder, efecto, PV PP ataque defensa agilidad suerte ---
@@ -198,39 +262,67 @@ DJINN = [
     (58, 353, 110, KEEP, (11, 3, 7, 0, 0, 0), "Magma", "Magma", "Strike through a foe's Defense.", "Golpea sin mirar la defensa."),
     (59, 356, 140, KEEP, (12, 5, 6, 0, 4, 0), "Comet", "Cometa", "Call forth souls to attack.", "Llama a las almas para atacar."),
     (78, 373, 0, KEEP, (10, 8, 0, 0, 6, 2), "Zenith", "Cenit", "Restore everyone's PP.", "Recupera los PP del equipo."),
+    (7, 304, 90, 12, (12, 3, 5, 2, 0, 0), "Geode", "Geoda", "Strike to lower a foe's Defense.", "Golpea y baja la defensa."),
+    (9, 306, 80, 18, (11, 3, 6, 0, 2, 0), "Bramble", "Zarza", "Strike and poison a foe.", "Golpea y envenena al enemigo."),
+    (12, 316, 170, KEEP, (16, 0, 8, 0, 0, 0), "Titan", "Tit\xe1n", "Crush a foe with a titan's fist.", "Aplasta con un gran golpe."),
+    (15, 306, 95, 27, (13, 2, 7, 3, 0, 0), "Fossil", "Hueso", "Strike that may fell a foe.", "Golpe que puede derrotar."),
+    (24, 324, 100, 23, (12, 4, 5, 0, 0, 1), "Tundra", "Tundra", "Strike to stun a foe with ice.", "Paraliza con un golpe de hielo."),
+    (28, 337, 130, 27, (13, 5, 6, 0, 0, 0), "Abyss", "Abismo", "Strike that may fell a foe.", "Golpe que puede derrotar."),
+    (31, 331, 85, 16, (11, 7, 0, 3, 0, 2), "Bubble", "Burbuja", "Strike to lower Resistance.", "Golpea y baja la resistencia."),
+    (34, 331, 110, 20, (10, 8, 4, 0, 4, 0), "Nimbus", "Nimbo", "Wrap a foe in a delusion.", "Golpea y ciega al enemigo."),
+    (46, 356, 160, 0, (14, 0, 8, 0, 0, 0), "Inferno", "Infierno", "Strike with a raging blaze.", "Ataca con un gran fuego."),
+    (47, 341, 90, 20, (11, 3, 5, 0, 3, 0), "Soot", "Holl\xedn", "Blind a foe with black smoke.", "Ciega con humo negro."),
+    (50, 350, 120, 23, (12, 4, 6, 0, 2, 0), "Nova", "Nova", "Stun a foe with a burst of fire.", "Paraliza con una gran llama."),
+    (53, 355, 110, 12, (13, 3, 7, 2, 0, 0), "Igneous", "Lava", "Strike to lower a foe's Defense.", "Golpea y baja la defensa."),
+    (68, 368, 110, 23, (11, 4, 5, 0, 5, 0), "Volt", "Voltio", "Stun a foe with lightning.", "Paraliza con un rayo."),
+    (70, 370, 95, 24, (10, 8, 3, 0, 4, 0), "Dream", "Sue\xf1o", "Strike and put a foe to sleep.", "Golpea y duerme al enemigo."),
+    (72, 372, 115, 16, (12, 5, 5, 0, 5, 1), "Twister", "Remolino", "Strike to lower Resistance.", "Golpea y baja la resistencia."),
+    (74, 374, 125, 27, (12, 6, 6, 0, 6, 2), "Umbra", "Sombra", "Strike that may fell a foe.", "Golpe que puede derrotar."),
     (79, 377, 130, 23, (12, 4, 5, 0, 6, 2), "Aurora", "Aurora", "Stun a foe with a wind strike.", "Paraliza con un golpe de viento."),
 ]
 # --- Psinergias inventadas: numero, quien, nivel, animacion de, icono de, blanco, clase, elemento, efecto, alcance, PP, poder ---
 FOES, ALLIES = 1, 2
 HIT, HELP, CURE = 0x85, 0x82, 0xC1 & 0x8F | 0x80
 SPELLS = [
-    (18, 0, 16, 206, 7, FOES, HIT, VENUS, 0, 2, 12, 80, "Gaia Fang", "Garra de Gaia", "Attack with a giant stone fang.", "Ataque con una garra de piedra."),
-    (19, 0, 38, 646, 5, FOES, HIT, VENUS, 13, 3, 26, 180, "Black Quake", "Temblor negro", "Attack that can drop Defense.", "Ataque que puede bajar la defensa."),
-    (20, 0, 62, 724, 9, FOES, HIT, VENUS, 0, 6, 45, 290, "Titan Fall", "Golpe tit\xe1n", "Attack with the fall of a titan.", "Ataque con la fuerza de un tit\xe1n."),
-    (81, 1, 17, 681, 48, FOES, HIT, MARS, 0, 2, 12, 85, "Flame Roll", "Rueda \xedgnea", "Attack with a rolling flame.", "Ataque con una rueda de fuego."),
-    (82, 1, 39, 682, 50, FOES, HIT, MARS, 0, 1, 28, 260, "Dragon Rise", "Drag\xf3n rojo", "Attack with a rising dragon.", "Ataque con un drag\xf3n de fuego."),
-    (83, 1, 63, 683, 53, FOES, HIT, MARS, 0, 6, 46, 290, "Burning Star", "Gran astro", "Attack with a burning star.", "Ataque con un astro ardiente."),
-    (84, 2, 16, 635, 78, FOES, HIT, JUPITER, 19, 3, 12, 75, "Toxic Gale", "Viento t\xf3xico", "Attack that can poison foes.", "Ataque que puede envenenar."),
-    (85, 2, 38, 717, 77, FOES, HIT, JUPITER, 23, 1, 26, 230, "Storm Edge", "Filo tormenta", "Attack that can stun a foe.", "Ataque que puede paralizar."),
-    (86, 2, 62, 434, 74, FOES, HIT, JUPITER, 0, 6, 45, 290, "Sky Wrath", "Ira del cielo", "Attack with the wrath of the sky.", "Ataque con la ira del cielo."),
+    (18, 0, 16, 206, 7, FOES, HIT, VENUS, 0, 2, 12, 120, "Gaia Fang", "Garra de Gaia", "Attack with a giant stone fang.", "Ataque con una garra de piedra."),
+    (19, 0, 38, 646, 5, FOES, HIT, VENUS, 13, 3, 26, 250, "Black Quake", "Temblor negro", "Attack that can drop Defense.", "Ataque que puede bajar la defensa."),
+    (20, 0, 62, 724, 9, FOES, HIT, VENUS, 0, 6, 45, 370, "Titan Fall", "Golpe tit\xe1n", "Attack with the fall of a titan.", "Ataque con la fuerza de un tit\xe1n."),
+    (81, 1, 17, 681, 48, FOES, HIT, MARS, 0, 2, 12, 125, "Flame Roll", "Rueda \xedgnea", "Attack with a rolling flame.", "Ataque con una rueda de fuego."),
+    (82, 1, 39, 682, 50, FOES, HIT, MARS, 0, 1, 28, 340, "Dragon Rise", "Drag\xf3n rojo", "Attack with a rising dragon.", "Ataque con un drag\xf3n de fuego."),
+    (83, 1, 63, 683, 53, FOES, HIT, MARS, 0, 6, 46, 375, "Burning Star", "Gran astro", "Attack with a burning star.", "Ataque con un astro ardiente."),
+    (84, 2, 16, 635, 78, FOES, HIT, JUPITER, 19, 3, 12, 115, "Toxic Gale", "Viento t\xf3xico", "Attack that can poison foes.", "Ataque que puede envenenar."),
+    (85, 2, 38, 717, 77, FOES, HIT, JUPITER, 23, 1, 26, 310, "Storm Edge", "Filo tormenta", "Attack that can stun a foe.", "Ataque que puede paralizar."),
+    (86, 2, 62, 434, 74, FOES, HIT, JUPITER, 0, 6, 45, 370, "Sky Wrath", "Ira del cielo", "Attack with the wrath of the sky.", "Ataque con la ira del cielo."),
     (42, 3, 16, 97, 96, ALLIES, CURE, MERCURY, 0, 255, 14, 120, "Healing Rain", "Lluvia de vida", "Restore 120 HP to the whole party.", "Recupera 120 PV a todo el equipo."),
-    (43, 3, 38, 651, 29, FOES, HIT, MERCURY, 24, 3, 26, 180, "Frozen Moon", "Luna helada", "Attack that can put foes to sleep.", "Ataque que puede dormir."),
+    (43, 3, 38, 651, 29, FOES, HIT, MERCURY, 24, 3, 26, 250, "Frozen Moon", "Luna helada", "Attack that can put foes to sleep.", "Ataque que puede dormir."),
     (44, 3, 62, 98, 98, ALLIES, CURE, MERCURY, 0, 255, 40, 800, "Sacred Tide", "Marea sagrada", "Restore 800 HP to the whole party.", "Recupera 800 PV a todo el equipo."),
-    (21, 4, 16, 672, 6, FOES, HIT, VENUS, 0, 1, 11, 120, "Grave Lance", "Gran lanza", "Attack with a crushing weight.", "Ataque con un gran peso."),
-    (22, 4, 39, 430, 5, FOES, HIT, VENUS, 20, 3, 27, 175, "Dark Gaia", "Gaia oscura", "Attack that can blind foes.", "Ataque que puede cegar."),
-    (23, 4, 63, 647, 9, FOES, HIT, VENUS, 26, 6, 46, 295, "World's End", "Fin del mundo", "Attack with the end of the world.", "Ataque con el fin del mundo."),
-    (130, 5, 15, 673, 45, FOES, HIT, MARS, 0, 4, 14, 70, "Star Shower", "Lluvia \xedgnea", "Attack with a shower of stars.", "Ataque con una lluvia de astros."),
+    (21, 4, 16, 672, 6, FOES, HIT, VENUS, 0, 1, 11, 170, "Grave Lance", "Gran lanza", "Attack with a crushing weight.", "Ataque con un gran peso."),
+    (22, 4, 39, 430, 5, FOES, HIT, VENUS, 20, 3, 27, 245, "Dark Gaia", "Gaia oscura", "Attack that can blind foes.", "Ataque que puede cegar."),
+    (23, 4, 63, 647, 9, FOES, HIT, VENUS, 26, 6, 46, 375, "World's End", "Fin del mundo", "Attack with the end of the world.", "Ataque con el fin del mundo."),
+    (130, 5, 15, 673, 45, FOES, HIT, MARS, 0, 4, 14, 115, "Star Shower", "Lluvia \xedgnea", "Attack with a shower of stars.", "Ataque con una lluvia de astros."),
     (131, 5, 37, 103, 103, ALLIES, HELP, MARS, 6, 255, 22, 0, "War Flame", "Gran llama", "Sharply boost the party's Attack.", "Aumenta mucho el ataque del equipo."),
-    (132, 5, 61, 514, 59, FOES, HIT, MARS, 0, 6, 46, 300, "Solar Rage", "Furia del sol", "Attack with the rage of the sun.", "Ataque con la furia del sol."),
+    (132, 5, 61, 514, 59, FOES, HIT, MARS, 0, 6, 46, 380, "Solar Rage", "Furia del sol", "Attack with the rage of the sun.", "Ataque con la furia del sol."),
     (158, 6, 15, 107, 107, ALLIES, HELP, JUPITER, 10, 255, 14, 0, "Wind Veil", "Velo de aire", "Sharply boost the party's Defense.", "Aumenta mucho la defensa del equipo."),
-    (159, 6, 37, 444, 80, FOES, HIT, JUPITER, 23, 3, 26, 185, "Thunder Wing", "Ala de trueno", "Attack that can stun foes.", "Ataque que puede paralizar."),
-    (208, 6, 61, 515, 71, FOES, HIT, JUPITER, 0, 6, 45, 290, "Heaven's Eye", "Luz del cielo", "Attack with the light of heaven.", "Ataque con la luz del cielo."),
-    (209, 7, 18, 669, 34, FOES, HIT, MERCURY, 0, 4, 16, 90, "Sea Fury", "Furia del mar", "Attack with the fury of the sea.", "Ataque con la furia del mar."),
-    (239, 7, 40, 428, 29, FOES, HIT, MERCURY, 13, 3, 27, 185, "Black Frost", "Hielo negro", "Attack that can drop Defense.", "Ataque que puede bajar la defensa."),
-    (240, 7, 64, 676, 35, FOES, HIT, MERCURY, 0, 6, 45, 290, "Leviathan", "Gran marea", "Attack with the wrath of the sea.", "Ataque con la ira del mar."),
+    (159, 6, 37, 444, 80, FOES, HIT, JUPITER, 23, 3, 26, 250, "Thunder Wing", "Ala de trueno", "Attack that can stun foes.", "Ataque que puede paralizar."),
+    (208, 6, 61, 515, 71, FOES, HIT, JUPITER, 0, 6, 45, 370, "Heaven's Eye", "Luz del cielo", "Attack with the light of heaven.", "Ataque con la luz del cielo."),
+    (209, 7, 18, 669, 34, FOES, HIT, MERCURY, 0, 4, 16, 130, "Sea Fury", "Furia del mar", "Attack with the fury of the sea.", "Ataque con la furia del mar."),
+    (239, 7, 40, 428, 29, FOES, HIT, MERCURY, 13, 3, 27, 255, "Black Frost", "Hielo negro", "Attack that can drop Defense.", "Ataque que puede bajar la defensa."),
+    (240, 7, 64, 676, 35, FOES, HIT, MERCURY, 0, 6, 45, 370, "Leviathan", "Gran marea", "Attack with the wrath of the sea.", "Ataque con la ira del mar."),
 ]
-for s in SPELLS:
-    assert not any(rom[ABILITIES + s[0] * 12:][:12]), s
+SPELLS += hechizos.spells()
+# Nivel de cada una: nueve tandas en las que casi cada nivel aprende alguien, los magos antes, y todas antes del piso 200.
+# Dentro de cada personaje se conserva el orden en que estaban.
+WAVES = [6, 15, 24, 34, 43, 53, 63, 72, 82]
+TURN = [4, 5, 0, 2, 6, 1, 3, 7]
+for who in range(8):
+    mine = sorted((s for s in SPELLS if s[1] == who), key=lambda s: s[2])
+    assert len(mine) == len(WAVES)
+    for wave, s in zip(WAVES, mine):
+        SPELLS[SPELLS.index(s)] = s[:2] + (wave + TURN[who],) + s[3:]
+used = [s[0] for s in SPELLS] + list(BLOW_ROWS.values())
+assert len(set(used)) == len(used)
+for n in used:
+    assert not any(rom[ABILITIES + n * 12:][:12]), n
 
 
 def text(s):
@@ -242,7 +334,7 @@ out.append("#ifndef GS_ONLY_STOCKS\n#define GS_TOWER_SPECIES %d\nstatic const st
 for f, (rows, counts) in enumerate(floors, 1):
     pad = lambda v: ", ".join(map(str, (v + [0] * KINDS)[:KINDS]))
     out.append("\t{ { %s }, { %s }, %d, %d, %d }," % (pad(rows), pad(counts), djinn.get(f, -1), summons.get(f, -1), GEAR[f // 5 - 1][0] if f % 5 == 0 else 0))
-out += ["};", "#else", "/* Lo que se vende en cada tramo de diez pisos */", "static const uint16_t stocks[GS_TOWER_PARTS][GS_TOWER_STOCK] = {"]
+out += ["};", "#else", "/* Lo que se vende en cada tramo de diez pisos */", "static const uint16_t stocks[GS_STOCK_PARTS][GS_TOWER_STOCK] = {"]
 for row in stock:
     out.append("\t{ " + ", ".join(map(str, row)) + " },")
 out += ["};", "#endif", ""]
@@ -251,14 +343,18 @@ data = pathlib.Path(__file__).resolve().parents[2] / "mgba/src/platform/3ds"
 
 out = ["/* Generado por tools/torre/pisos.py: no editar. Textos con un byte por letra, como en los juegos. */", ""]
 out.append("static const struct Piece pieces[GS_GEAR] = {")
-for k, g in enumerate(GEAR, 1):
-    i, kind, users, look, dye, unleash, effects, en, name, es, nombre, dEn, dEs = g
-    attack = strong(kind, k * 5) if kind == WEAPON else 5 + k // 2 if i == 135 else 0
-    defense = 0 if kind in (WEAPON, RING) else min(127, strong(kind, k * 5))
-    element = rom[ABILITIES + unleash * 12 + 2] if unleash else 4
+for k, g in enumerate(GEAR):
+    i, kind, users, _, _, unleash, effects, en, name, es, nombre, dEn, dEs = g
+    floor = FLOOR_OF[k]
+    attack = strong(kind, floor) if kind == WEAPON else 5 + (k + 1) // 2 if i == 135 else 0
+    if k >= 48 and kind == SHIELD and dEn.startswith("Gloves"):
+        attack = 4 + floor // 8
+    defense = 0 if kind in (WEAPON, RING) else min(127, strong(kind, floor))
+    row = next((BLOW for n, BLOW in objetos.BLOWS.items() if BLOW_ROWS[n] == unleash), None)
+    element = row[1] if row else rom[ABILITIES + unleash * 12 + 2] if unleash else 4
     fx = ", ".join("{ %d, %d }" % e for e in effects) or "{ 0 }"
-    out.append("\t{ %d, %d, 0x%02X, %d, %d, %d, %d, %d, %d, { %s },\n\t\t{ %s, %s }, { %s, %s } }," % (
-        i, kind, users, look, dye, attack, defense, unleash, element, fx, text(chr(0x1D) + chr(en) + name), text(chr(0x1D) + chr(es) + nombre), text(dEn), text(dEs)))
+    out.append("\t{ %d, %d, 0x%02X, %d, %d, %d, %d, %d, { %s },\n\t\t{ %s, %s }, { %s, %s } }," % (
+        i, kind, users, min(attack, 999), defense, unleash, element, floor, fx, text(chr(0x1D) + chr(en) + name), text(chr(0x1D) + chr(es) + nombre), text(dEn), text(dEs)))
 out += ["};", "", "static const struct Power powers[GS_POWERS] = {"]
 for n, like, strength, effect, stats, en, es, dEn, dEs in DJINN:
     row = rom[ABILITIES + like * 12:][:12]
@@ -268,9 +364,17 @@ for n, like, strength, effect, stats, en, es, dEn, dEs in DJINN:
 for n, who, level, like, icon, target, kind, element, effect, reach, pp, strength, en, es, dEn, dEs in SPELLS:
     out.append("\t{ %d, %d, { %d, 0x%02X, %d, %d }, %d, %d, %d, %d, %d, %d, { 0 }, { %s, %s }, { %s, %s } }," % (
         n, like, target, kind, element, effect, u16(ABILITIES + icon * 12 + 4), reach, pp, strength, who, level, text(en), text(es), text(dEn), text(dEs)))
+for key, (like, element, effect, strength, en, es) in objetos.BLOWS.items():
+    row = rom[ABILITIES + like * 12:][:12]
+    out.append("\t{ %d, %d, { %d, %d, %d, %d }, 0, %d, 0, %d, -2, 0, { 0 }, { %s, %s }, { \"\", \"\" } }," % (
+        BLOW_ROWS[key], like, row[0], row[1], element, effect, row[8], strength, text(en), text(es)))
+out += ["};", "", "/* Dibujos propios (iconos.py): dos puntos por byte */", "static const uint8_t drawings[GS_GEAR][128] = {"]
+for d in drawings:
+    out.append("\t{ " + ", ".join("0x%02X" % (d[j] | d[j + 1] << 4) for j in range(0, 256, 2)) + " },")
 out += ["};", ""]
+print("GS_GEAR", len(GEAR), "GS_PRIZES", PRIZES, "GS_POWERS", len(DJINN) + len(SPELLS) + len(objetos.BLOWS), "ventana", WINDOW)
 (data / "gs-towergear.h").write_text("\n".join(out), "utf8", newline="\n")
 
 print("enemigos distintos en la torre:", len(fought), "| objetos en venta:", sum(map(len, stock)), "| ventana", WINDOW)
-print("poder de armas", power[1][::12], "| nuestras", [strong(1, k * 5) for k, g in enumerate(GEAR, 1) if g[1] == 1])
+print("poder de armas", power[1][::12], "| nuestras", [(f, strong(1, f)) for f in (5, 100, 200, 300, 400, 600, 800)])
 names = {rom[ENEMIES + r * 76:][:15] for r in fought}

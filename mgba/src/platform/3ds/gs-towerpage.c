@@ -1,5 +1,5 @@
 /* Pagina de la Torre de Weyard en la pantalla tactil: como va la subida y lo que hace cada pieza que se
- * vende, la recompensa de cada jefe y el diario. Subir, comprar y curarse se hace en el recibidor.
+ * vende, la recompensa de cada jefe y el diario. Aqui se sube, se compra y se cura; tambien en el recibidor.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -7,6 +7,7 @@
 #include "gs-towerpage.h"
 
 #include "gs-bestiary.h"
+#include "gs-faces.h"
 #include "gs-items.h"
 #include "gs-lang.h"
 #include "gs-shortcuts.h"
@@ -25,33 +26,65 @@
 #define DAYS_Y 104 /* pagina del reto: sus enemigos, la semana y el boton */
 #define DAYS_H 46
 #define FIGHT_Y (DAYS_Y + DAYS_H)
-#define TAB_W 100 /* comprar y mejorar */
+#define TAB_W 100 /* comprar y mejorar; la ruleta y el reto */
+/* Pagina de la ruleta: los premios en corro y, a la derecha, la lista */
+#define RING_W 142
+#define RING_X (RING_W / 2)
+#define RING_Y (HEAD_H + (STRIP_Y - HEAD_H) / 2)
+#define RING_CELL 28
+#define SLOT_Y (HEAD_H + 5)
+#define SLOT_H 17
+#define SPIN_W 48
+#define SPIN_H 32
+#define SPIN_LAPS 4
+#define SPIN_FRAMES 150
+/* Pagina del evento */
+#define PRIZE_Y 106
 #define FACES_H 34
 #define FORGE_Y (HEAD_H + FACES_H)
-#define FORGE_H ((STRIP_Y - FORGE_Y) / GS_TOWER_ROWS)
+#define FORGE_W (320 / GS_TOWER_FORGES)
+#define FORGE_H 42
+#define FORGE_CARD (FORGE_Y + FORGE_H)
 #define LAP_W 196
 #define LAP_Y 135
 #define LAP_ROWS 5
 #define NEXT_X (320 - BACK_W - ARROW_W)
 #define PREVIOUS_X (NEXT_X - ARROW_W)
-/* Pagina principal: el piso que toca, el camino del tramo, los saltos y los tres botones */
-#define PATH_Y 95
-#define PATH_H 33
-#define PART_Y (PATH_Y + PATH_H)
-#define PART_H 22
-#define DOORS_Y (PART_Y + PART_H)
-#define DOORS_H (STRIP_Y - DOORS_Y)
-#define DOOR_W 80
-#define FOES_X 112
-#define HARD_X 112
-#define HARD_Y 4
-#define HARD_W 124
-#define HARD_H 20
+/* Pagina principal: el piso que toca, el camino del tramo, lo que hay en el piso tocado, y los botones */
+#define PATH_Y 72
+#define PATH_H 34
+#define INFO_Y (PATH_Y + PATH_H)
+#define INFO_H 20
+#define OTHER_W 98
+#define ACT_Y (INFO_Y + INFO_H)
+#define FIGHT_W 116
+#define FIGHT_SMALL 46 /* con un evento debajo */
+#define DOOR_W 68
+#define DOOR_H 40
+#define MODE_H 24
+#define MODE_W 150
+#define PARTS_Y (HEAD_H + MODE_H)
+#define PART_COLUMNS 4
+#define PART_ROWS 2
+#define PART_PAGE (PART_COLUMNS * PART_ROWS)
+#define PART_W (320 / PART_COLUMNS)
+#define PART_H ((STRIP_Y - PARTS_Y) / PART_ROWS)
+#define FOES_X 128
+#define WHO_W 34 /* la cara de quien camina, arriba a la izquierda */
+#define WALK_W (320 / 4)
+#define WALK_H ((STRIP_Y - HEAD_H) / 2)
 #define MEDAL_ICON CHOSEN_ICON
-#define HELP_ROWS 7
-#define HELP_PAGES 2
-#define FOES_Y 24
-#define ROW_H ((STRIP_Y - HEAD_H) / GS_TOWER_ROWS)
+#define HELP_ROWS 5
+#define HELP_PAGES 4
+#define FOES_Y 14
+#define GOODS_COLUMNS 5
+#define GOODS_W (320 / GOODS_COLUMNS)
+#define GOODS_H 46
+#define GOODS_CARD (HEAD_H + GS_TOWER_ROWS / GOODS_COLUMNS * GOODS_H)
+#define BUY_W 92
+#define BUY_H 25
+#define BUY_X (315 - BUY_W)
+#define BUY_Y (STRIP_Y - BUY_H - 5)
 #define ROW_STATS 190 /* ancho de lo que hace; a su derecha, quien lo lleva */
 #define FACES 8
 #define FACE_W 20
@@ -59,7 +92,6 @@
 #define FACES_W (4 * (FACE_W + 1))
 #define STEP_W 31
 #define STEP_X 5
-#define PART_W 44
 #define HALF_W 160
 #define DIARY_DOORS 4
 #define DIARY_H 52
@@ -72,13 +104,13 @@
 #define CARD_Y (CELL_Y + GS_TOWER_CELLS / CELL_COLUMNS * CELL_H + 5)
 #define DJINN_EACH 20
 #define DJINN_SPELLS 300
+#define EVENT_W 92 /* boton del evento, entre luchar y curar */
 #define BOSS_COLUMNS 3
 #define BOSS_PAGE (BOSS_COLUMNS * 2)
 #define BOSS_W 107
 #define BOSS_H ((STRIP_Y - HEAD_H + 1) / 2)
 #define DEED_ROWS 5
 #define DEED_PAGE (DEED_ROWS * 2)
-#define LEAP 10 /* tramos de los botones de saltar */
 #define DEED_H ((STRIP_Y - HEAD_H) / DEED_ROWS)
 #define CHOICES 3
 #define CHOICE_Y (HEAD_H + 21)
@@ -86,7 +118,7 @@
 
 /* Iconos del juego, por su numero: de objeto, de Psinergia o el orbe de un elemento */
 struct Icon {
-	enum { ICON_ITEM, ICON_SPELL, ICON_ORB } kind;
+	enum { ICON_ITEM, ICON_SPELL, ICON_ORB, ICON_GEM } kind;
 	int id;
 };
 
@@ -173,6 +205,9 @@ static void _icon(struct Icon icon, int x, int y, bool bright) {
 	case ICON_SPELL:
 		gsUiSpell(icon.id, x, y, bright);
 		break;
+	case ICON_GEM:
+		gsUiGem(x + 8, y + 8);
+		break;
 	case ICON_ORB:
 		gsUiOrb(icon.id, bright ? ORB_FULL : ORB_RING, x + 3, y + 3);
 		break;
@@ -184,6 +219,9 @@ static const char* const notes[] = {
 	[TOWER_NOTE_BUSY] = "Cierra antes el menú",
 	[TOWER_NOTE_NO_ROOM] = "Sin hueco: lo tendrás luego",
 	[TOWER_NOTE_FAILED] = "Aquí no se puede",
+	[TOWER_NOTE_BOUGHT] = "Comprado: ya está en Objetos",
+	[TOWER_NOTE_FULL] = "Nadie tiene hueco",
+	[TOWER_NOTE_HEALED] = "¡Todos curados!",
 };
 
 static unsigned names = 0;
@@ -200,8 +238,14 @@ static bool sure = false;
 static int doubt = 0; /* falta confirmar: DOUBT_PART o DOUBT_HARD */
 enum { DOUBT_PART = 1, DOUBT_HARD };
 static int page = 0;
+static int look = 0; /* piso tocado en el camino; 0: el que toca */
 static bool told = false; /* el resumen del tramo ya ha salido */
 static bool helped = false; /* la explicacion ya ha salido */
+static int seen = -1; /* ultimo evento que ya se ha enseñado */
+static int spins = -1; /* ultima tirada que ya ha salido en pantalla */
+static int rolling = 0; /* fotogramas que faltan para que pare */
+static bool fallen = false;
+static struct GsTowerWheel before; /* como estaba antes de tirar: hasta que para, no se cuenta nada */
 
 void gsTowerPageLoadGame(unsigned itemNames, unsigned itemTexts, unsigned spellTexts) {
 	names = itemNames;
@@ -216,6 +260,8 @@ void gsTowerPageShow(bool open) {
 	sure = false;
 	doubt = false;
 	page = 0;
+	look = 0;
+	fallen = false;
 }
 
 static int _part(const struct GsTowerView* t) {
@@ -254,6 +300,36 @@ void gsTowerPageRead(struct GsTowerPageView* view) {
 		}
 	}
 	gsTowerDaily(&view->daily);
+	gsTowerEvent(&view->event);
+	if (seen >= 0 && view->event.serial != seen && view->event.kind && !offered && !view->over) {
+		shown = true;
+		which = TOWER_PAGE_EVENT;
+	} else if (!view->event.kind && which == TOWER_PAGE_EVENT) {
+		which = TOWER_PAGE_MAIN;
+	}
+	if (gsTowerInside()) {
+		seen = view->event.serial;
+	}
+	gsTowerWheel(&view->wheel);
+	view->spot = -1;
+	if (which != TOWER_PAGE_WHEEL || spins < 0 || !view->wheel.open) {
+		spins = view->wheel.spins;
+		rolling = 0;
+	} else if (spins != view->wheel.spins) {
+		spins = view->wheel.spins;
+		rolling = SPIN_FRAMES;
+	}
+	if (rolling) {
+		/* Va parando poco a poco hasta donde ha caido */
+		float left = --rolling / (float) SPIN_FRAMES;
+		view->spot = (int) ((SPIN_LAPS * GS_TOWER_WHEEL + view->wheel.hit) * (1 - left * left * left) + 0.5f) % GS_TOWER_WHEEL;
+		view->wheel = before;
+		view->wheel.ready = false;
+		fallen = !rolling;
+	} else {
+		before = view->wheel;
+	}
+	view->fallen = fallen;
 	view->open = shown && gsTowerInside();
 	view->which = which;
 	view->sure = sure;
@@ -261,7 +337,13 @@ void gsTowerPageRead(struct GsTowerPageView* view) {
 	if (!view->open) {
 		return;
 	}
-	if (which == TOWER_PAGE_GEAR) {
+	view->look = look && (look - 1) / GS_TOWER_PART == _part(&view->tower) ? look : view->tower.floor;
+	if (which == TOWER_PAGE_PARTS) {
+		view->pages = (view->tower.parts + PART_PAGE - 1) / PART_PAGE;
+		page %= view->pages;
+		view->pick = pick;
+	} else if (which == TOWER_PAGE_GEAR) {
+		view->pick = pick;
 		uint16_t items[GS_TOWER_SHELF];
 		int count = gsTowerStock(items);
 		view->pages = (count + GS_TOWER_ROWS - 1) / GS_TOWER_ROWS;
@@ -272,16 +354,15 @@ void gsTowerPageRead(struct GsTowerPageView* view) {
 			view->rows[i].item = items[page * GS_TOWER_ROWS + i];
 			gsGearStats(view->rows[i].item, &view->rows[i].stats);
 		}
+		view->pick = pick < GS_TOWER_ROWS && view->rows[pick].item ? pick : 0;
 	} else if (which == TOWER_PAGE_FORGE) {
 		struct GsTowerForge all[GS_TOWER_FORGES];
 		int count = gsTowerForges(smith, all);
 		view->smith = smith;
-		view->pages = count > GS_TOWER_ROWS ? 2 : 1;
-		page %= view->pages;
-		for (i = 0; i < GS_TOWER_ROWS && page * GS_TOWER_ROWS + i < count; ++i) {
-			view->forges[i] = all[page * GS_TOWER_ROWS + i];
+		for (i = 0; i < count; ++i) {
+			view->forges[i] = all[i];
 		}
-		view->pick = pick;
+		view->pick = pick < count ? pick : 0;
 	} else if (which == TOWER_PAGE_CHOICE) {
 		view->pick = pick;
 		gsGearStats(offer->item, &view->prize);
@@ -303,10 +384,12 @@ void gsTowerPageRead(struct GsTowerPageView* view) {
 		if (album < ALBUM_SPELLS) {
 			gsGearStats(view->cells[cell].id, &view->prize);
 		}
+	} else if (which == TOWER_PAGE_WHEEL) {
+		view->pick = pick;
 	} else if (which == TOWER_PAGE_HELP) {
 		view->pages = HELP_PAGES;
 		page %= HELP_PAGES;
-	} else if (which != TOWER_PAGE_MAIN && which != TOWER_PAGE_HELP && which != TOWER_PAGE_LAP && which != TOWER_PAGE_DAILY) {
+	} else if (which != TOWER_PAGE_MAIN && which != TOWER_PAGE_HELP && which != TOWER_PAGE_WALK && which != TOWER_PAGE_LAP && which != TOWER_PAGE_DAILY && which != TOWER_PAGE_EVENT) {
 		gsTowerDiary(&view->diary);
 		view->enemies = gsBestiaryCount(NULL);
 		for (i = 0; which == TOWER_PAGE_DIARY && i < ALBUM_MAX; ++i) {
@@ -320,17 +403,15 @@ void gsTowerPageRead(struct GsTowerPageView* view) {
 
 static void _go(enum GsTowerPage to) {
 	which = to;
+	fallen = false;
 	page = 0;
 	pick = 0;
+	look = 0;
 }
 
 static void _touchStrip(const struct GsTowerPageView* view, int x) {
 	if (x >= 320 - BACK_W) {
-		if (view->which == TOWER_PAGE_MAIN) {
-			shown = false;
-		} else {
-			_go(view->which == TOWER_PAGE_HELP && view->tower.best ? TOWER_PAGE_DIARY : view->which == TOWER_PAGE_SHELF ? TOWER_PAGE_ALBUM : view->which == TOWER_PAGE_ALBUM || view->which == TOWER_PAGE_BOSSES || view->which == TOWER_PAGE_DEEDS ? TOWER_PAGE_DIARY : TOWER_PAGE_MAIN);
-		}
+		_go(view->which == TOWER_PAGE_HELP && view->tower.best ? TOWER_PAGE_DIARY : view->which == TOWER_PAGE_SHELF ? TOWER_PAGE_ALBUM : view->which == TOWER_PAGE_ALBUM || view->which == TOWER_PAGE_BOSSES || view->which == TOWER_PAGE_DEEDS ? TOWER_PAGE_DIARY : TOWER_PAGE_MAIN);
 	} else if (x < HELP_W && view->which == TOWER_PAGE_DIARY) {
 		_go(TOWER_PAGE_HELP);
 	} else if (x >= PREVIOUS_X && view->pages > 1) {
@@ -340,44 +421,82 @@ static void _touchStrip(const struct GsTowerPageView* view, int x) {
 	}
 }
 
-static void _touchMain(const struct GsTowerView* t, int x, int y, bool wasSure, int wasDoubt) {
+enum { DOOR_HEAL, DOOR_SHOP, DOOR_WHEEL, DOOR_DAILY, DOOR_DIARY, DOOR_LEAVE };
+
+static void _touchMain(const struct GsTowerPageView* view, int x, int y, bool wasSure) {
+	const struct GsTowerView* t = &view->tower;
 	bool can = t->state == TOWER_LOBBY && !t->busy;
-	if (y >= DOORS_Y) {
-		if (x < DOOR_W) {
+	if (y >= ACT_Y && x < FIGHT_W) {
+		if (t->offer.floor) {
+			_go(TOWER_PAGE_CHOICE);
+		} else if (view->event.kind && y >= ACT_Y + FIGHT_SMALL) {
+			_go(TOWER_PAGE_EVENT);
+		} else {
+			gsTowerClimb();
+		}
+	} else if (y >= ACT_Y) {
+		int door = (y - ACT_Y) / DOOR_H * 3 + (x - FIGHT_W) / DOOR_W;
+		if (door == DOOR_HEAL) {
+			gsTowerHeal();
+		} else if (door == DOOR_SHOP) {
 			_go(TOWER_PAGE_GEAR);
-		} else if (x < DOOR_W * 2) {
+		} else if (door == DOOR_WHEEL) {
+			_go(TOWER_PAGE_WHEEL);
+		} else if (door == DOOR_DAILY) {
 			_go(TOWER_PAGE_DAILY);
-		} else if (x < DOOR_W * 3) {
+		} else if (door == DOOR_DIARY) {
 			_go(TOWER_PAGE_DIARY);
 		} else if (can && wasSure) {
 			gsTowerLeave();
 		} else {
 			sure = can;
 		}
-	} else if (y >= PART_Y && (t->offer.floor || told) && x >= PART_W * (t->parts > LEAP ? 2 : 1) && x < 320 - PART_W * (t->parts > LEAP ? 2 : 1)) {
-		_go(t->offer.floor ? TOWER_PAGE_CHOICE : TOWER_PAGE_LAP);
-	} else if (y >= PART_Y && can) {
-		/* De fuera adentro: con muchos tramos, primero los saltos de cien pisos */
-		int near = (x < 160 ? x : 319 - x) / PART_W;
-		int step = t->parts > LEAP ? near == 0 ? LEAP : near == 1 : near == 0;
-		int part = _part(t) + (x < 160 ? -step : step);
-		if (step == LEAP) {
-			part = part < 0 ? 0 : part >= t->parts ? t->parts - 1 : part;
+	} else if (y >= INFO_Y) {
+		if (t->parts > 1 && x >= 320 - OTHER_W) {
+			_go(TOWER_PAGE_PARTS);
+			page = _part(t) / PART_PAGE;
 		}
-		if (part == _part(t) || part < 0 || part >= t->parts) {
+	} else if (y >= PATH_Y && x >= STEP_X && x < STEP_X + STEP_W * GS_TOWER_PART) {
+		int floor = _part(t) * GS_TOWER_PART + 1 + (x - STEP_X) / STEP_W;
+		look = floor > GS_TOWER_LAST ? 0 : floor;
+	} else if (y < WHO_W + 8 && x < WHO_W + 8) {
+		_go(TOWER_PAGE_WALK);
+	}
+}
+
+static void _touchParts(const struct GsTowerPageView* view, int x, int y, int wasDoubt) {
+	const struct GsTowerView* t = &view->tower;
+	bool can = t->state == TOWER_LOBBY && !t->busy;
+	bool inside = (t->floor - 1) % GS_TOWER_PART;
+	int before = pick;
+	pick = 0;
+	if (y >= HEAD_H && y < PARTS_Y) {
+		if (x >= MODE_W) {
+			if (view->over) {
+				_go(TOWER_PAGE_LAP);
+			}
+		} else if (can && t->canHard) {
+			if (inside && wasDoubt != DOUBT_HARD) {
+				doubt = DOUBT_HARD;
+			} else {
+				gsTowerHard(!t->hard);
+			}
+		}
+	} else if (y >= PARTS_Y && can) {
+		int row = (y - PARTS_Y) / PART_H;
+		int part = view->page * PART_PAGE + (row < PART_ROWS ? row : PART_ROWS - 1) * PART_COLUMNS + x / PART_W;
+		if (part >= t->parts) {
 			return;
 		}
 		/* A medio tramo se pierden los pisos que se llevan, y con la ayuda de un jefe, la ayuda */
-		if (((t->floor - 1) % GS_TOWER_PART || t->blessing) && wasDoubt != DOUBT_PART) {
+		if ((inside || t->blessing) && (wasDoubt != DOUBT_PART || before != part + 1)) {
 			doubt = DOUBT_PART;
+			pick = part + 1;
+		} else if (part == _part(t) && !inside) {
+			_go(TOWER_PAGE_MAIN);
 		} else {
 			gsTowerStart(part);
-		}
-	} else if (y < HARD_Y + HARD_H + 4 && x >= HARD_X && x < HARD_X + HARD_W && t->canHard && can) {
-		if ((t->floor - 1) % GS_TOWER_PART && wasDoubt != DOUBT_HARD) {
-			doubt = DOUBT_HARD;
-		} else {
-			gsTowerHard(!t->hard);
+			_go(TOWER_PAGE_MAIN);
 		}
 	}
 }
@@ -388,13 +507,17 @@ void gsTowerPageTouch(const struct GsTowerPageView* view, int x, int y) {
 	int row;
 	sure = false;
 	doubt = false;
-	if (y >= STRIP_Y) {
+	gsTowerQuiet();
+	if (y >= STRIP_Y && view->which != TOWER_PAGE_MAIN) {
 		_touchStrip(view, x);
 		return;
 	}
 	switch (view->which) {
 	case TOWER_PAGE_MAIN:
-		_touchMain(&view->tower, x, y, wasSure, wasDoubt);
+		_touchMain(view, x, y, wasSure);
+		break;
+	case TOWER_PAGE_PARTS:
+		_touchParts(view, x, y, wasDoubt);
 		break;
 	case TOWER_PAGE_FORGE:
 		if (y < HEAD_H) {
@@ -408,14 +531,20 @@ void gsTowerPageTouch(const struct GsTowerPageView* view, int x, int y) {
 			_go(TOWER_PAGE_FORGE);
 			break;
 		}
-		row = (y - FORGE_Y) / FORGE_H + 1;
-		if (row > GS_TOWER_ROWS || !view->forges[row - 1].price || view->tower.shards < view->forges[row - 1].price) {
-			pick = row <= GS_TOWER_ROWS && view->forges[row - 1].price ? row : 0;
-		} else if (pick == row) {
-			gsTowerForge(view->forges[row - 1].item);
-			pick = 0;
-		} else {
-			pick = row;
+		if (y < FORGE_CARD) {
+			row = x / FORGE_W;
+			if (view->forges[row].item) {
+				pick = row;
+			}
+		} else if (x >= BUY_X && y >= BUY_Y - 4 && view->forges[view->pick].price && view->tower.shards >= view->forges[view->pick].price) {
+			gsTowerForge(view->forges[view->pick].item);
+		}
+		break;
+	case TOWER_PAGE_WALK:
+		row = (y - HEAD_H) / WALK_H * 4 + x / WALK_W;
+		if (y >= HEAD_H && row < FACES && view->tower.state == TOWER_LOBBY && !view->tower.busy && !view->tower.moving) {
+			gsTowerWalk(row);
+			_go(TOWER_PAGE_MAIN);
 		}
 		break;
 	case TOWER_PAGE_CHOICE:
@@ -464,13 +593,44 @@ void gsTowerPageTouch(const struct GsTowerPageView* view, int x, int y) {
 		}
 		break;
 	case TOWER_PAGE_DAILY:
-		if (y >= FIGHT_Y) {
+		if (y < HEAD_H && x < TAB_W) {
+			_go(TOWER_PAGE_WHEEL);
+		} else if (y >= FIGHT_Y) {
 			gsTowerDare();
+		}
+		break;
+	case TOWER_PAGE_WHEEL:
+		if (view->spot >= 0) {
+			break; /* girando */
+		}
+		fallen = false;
+		pick = 0;
+		if (y < HEAD_H) {
+			if (x >= TAB_W && x < TAB_W * 2) {
+				_go(TOWER_PAGE_DAILY);
+			}
+		} else if (x >= RING_W) {
+			row = (y - SLOT_Y) / SLOT_H;
+			pick = y >= SLOT_Y && row < GS_TOWER_WHEEL && view->wheel.open ? row + 1 : 0;
+		} else if (view->wheel.ready) {
+			gsTowerSpin();
+		}
+		break;
+	case TOWER_PAGE_EVENT:
+		if (y >= FIGHT_Y) {
+			gsTowerFight();
 		}
 		break;
 	case TOWER_PAGE_GEAR:
 		if (y < HEAD_H && x >= TAB_W && x < TAB_W * 2) {
 			_go(TOWER_PAGE_FORGE);
+		} else if (y >= HEAD_H && y < GOODS_CARD) {
+			row = (y - HEAD_H) / GOODS_H * GOODS_COLUMNS + x / GOODS_W;
+			if (view->rows[row].item) {
+				pick = row;
+			}
+		} else if (y >= BUY_Y - 4 && x >= BUY_X && view->rows[view->pick].item && view->tower.shards >= view->rows[view->pick].stats.price) {
+			gsTowerBuy(view->rows[view->pick].item);
 		}
 		break;
 	case TOWER_PAGE_DEEDS:
@@ -479,6 +639,16 @@ void gsTowerPageTouch(const struct GsTowerPageView* view, int x, int y) {
 		break;
 	}
 }
+
+static const struct {
+	const char* door;
+	const char* name;
+	const char* text;
+} events[EVENT_MAX] = {
+	[EVENT_DJINNI] = { "¡Un Djinni!", "Un Djinni salvaje", "Véncelo y se unirá a ti" },
+	[EVENT_BOSS] = { "¡Un jefe!", "Un jefe errante", "Más fuerte que en su piso, y guarda un Djinni" },
+	[EVENT_THIEVES] = { "¡Ladrones!", "Ladrones de fragmentos", "Véncelos y quédate con su botín" },
+};
 
 /* Los fragmentos que se tienen, arriba a la derecha */
 static void _drawShards(struct GUIFont* font, const struct GsTowerView* t) {
@@ -506,7 +676,9 @@ static void _drawStrip(struct GUIFont* font, const struct GsTowerPageView* view,
 	}
 	gsUiWindow(left, STRIP_Y, right - left, STRIP_H);
 	if (view->pages > 1) {
-		gsUiText(font, right - 10, STRIP_Y + 18, GUI_ALIGN_RIGHT, COL_LABEL, "%i/%i", view->page + 1, view->pages);
+		if (!note) {
+			gsUiText(font, right - 10, STRIP_Y + 18, GUI_ALIGN_RIGHT, COL_LABEL, "%i/%i", view->page + 1, view->pages);
+		}
 		gsUiText(font, 10, STRIP_Y + 18, GUI_ALIGN_LEFT, note ? COL_GOLD : color, "%s", gsT(note ? notes[note] : help));
 		for (i = 0; i < 2; ++i) {
 			int x = i ? NEXT_X : PREVIOUS_X;
@@ -516,7 +688,11 @@ static void _drawStrip(struct GUIFont* font, const struct GsTowerPageView* view,
 	} else {
 		gsUiText(font, (left + right) / 2, STRIP_Y + 18, GUI_ALIGN_HCENTER, note ? COL_GOLD : color, "%s", gsT(note ? notes[note] : help));
 	}
-	gsUiButton(font, 320 - BACK_W, STRIP_Y, BACK_W, STRIP_H, BTN_ON, "Volver");
+	if (view->which == TOWER_PAGE_HELP && !view->tower.best) {
+		gsUiButton(font, 320 - BACK_W, STRIP_Y, BACK_W, STRIP_H, BTN_GREEN, "Empezar");
+	} else {
+		gsUiBack(font, 320 - BACK_W, STRIP_Y, BACK_W, STRIP_H);
+	}
 }
 
 /* Quien espera en el piso, como se le vera en el combate; un jefe sin vencer, en sombra */
@@ -535,11 +711,17 @@ static void _drawFoes(const uint16_t foes[GS_TOWER_FOES], int top, int bottom, b
 }
 
 /* Los diez pisos del tramo, con lo que hay en cada uno y el grupo en el que toca */
-static void _drawPath(struct GUIFont* font, const struct GsTowerView* t) {
+static void _drawPath(struct GUIFont* font, const struct GsTowerView* t, int look) {
 	int first = _part(t) * GS_TOWER_PART + 1;
+	int road = PATH_Y + 21;
 	int i;
 	gsUiWindow(0, PATH_Y, 320, PATH_H);
-	for (i = 0; i < GS_TOWER_PART; ++i) {
+	/* La senda: dorada hasta donde se ha llegado */
+	int steps = GS_TOWER_LAST - first < GS_TOWER_PART - 1 ? GS_TOWER_LAST - first : GS_TOWER_PART - 1;
+	gsRect(STEP_X + STEP_W / 2, road - 1, steps * STEP_W, 4, 0xFF392800);
+	gsRect(STEP_X + STEP_W / 2, road, steps * STEP_W, 2, 0xFFC69A4A);
+	gsRect(STEP_X + STEP_W / 2, road, (t->floor - first) * STEP_W, 2, COL_GOLD);
+	for (i = 0; i <= steps; ++i) {
 		int x = STEP_X + i * STEP_W;
 		int floor = first + i;
 		int step = floor % GS_TOWER_PART;
@@ -547,15 +729,18 @@ static void _drawPath(struct GUIFont* font, const struct GsTowerView* t) {
 		bool boss = step % 5 == 0 || floor == GS_TOWER_LAST;
 		bool now = floor == t->floor;
 		bool done = floor < t->floor;
-		if (floor > GS_TOWER_LAST) {
-			break;
-		}
+		u32 edge = floor == look ? COL_GOLD : boss && !done ? 0xFF3939C6 : 0xFF9C7118;
+		gsUiText(font, middle, PATH_Y + 11, GUI_ALIGN_HCENTER, now ? COL_GOLD : done ? COL_OFF : boss ? COL_BAD : COL_TEXT, "%i", floor);
+		/* Una casilla por piso, con las esquinas quitadas */
+		gsRect(middle - 9, PATH_Y + 12, 18, 20, edge);
+		gsRect(middle - 10, PATH_Y + 13, 20, 18, edge);
+		gsRect(middle - 9, PATH_Y + 13, 18, 18, done ? 0xFF4A3400 : boss ? 0xFF181852 : 0xFF524200);
 		if (now) {
-			gsRect(x, PATH_Y + 4, STEP_W, PATH_H - 8, 0xFFE7A629);
+			gsUiFaceSmall(font, t->walker, middle - 9, PATH_Y + 13, 18);
+			continue;
 		}
-		gsUiText(font, middle, PATH_Y + 13, GUI_ALIGN_HCENTER, now ? COL_TEXT : done ? COL_OFF : boss ? COL_BAD : COL_TEXT, "%i", floor);
-		if (now) {
-			gsUiHead(1, middle, PATH_Y + 21, true);
+		if (t->teach[i]) {
+			gsUiSpell(gsSpellsIcon(t->teach[i]), middle - 8, PATH_Y + 14, !done);
 		} else if (boss) {
 			gsUiSpell(89, middle - 8, PATH_Y + 14, !done);
 		} else if (t->way[i]) {
@@ -569,87 +754,203 @@ static void _drawPath(struct GUIFont* font, const struct GsTowerView* t) {
 		} else {
 			gsUiItemDim(1, middle - 8, PATH_Y + 14, !done);
 		}
+		if (done) {
+			gsUiCheck(middle + 1, PATH_Y + 22);
+		}
 	}
 }
 
-/* Para volver a un tramo ya superado, a por mas experiencia y fragmentos */
-static void _drawPart(struct GUIFont* font, const struct GsTowerPageView* view) {
+/* Que hay en un piso del camino, con palabras */
+static const char* _tellFloor(const struct GsTowerView* t, int floor, u32* color) {
+	static char text[64];
+	int at = (floor - 1) % GS_TOWER_PART;
+	/* Lo que guarda el jefe y aun no se tiene */
+	if (t->teach[at]) {
+		*color = COL_GOLD;
+		snprintf(text, sizeof(text), gsT("jefe, enseña %s"), gsSpellsName(t->teach[at]));
+		return text;
+	}
+	if (t->guards[at] >= 0 && floor % 5 == 0) {
+		*color = COL_GOLD;
+		return "jefe, guarda un Djinni";
+	}
+	int step = floor % GS_TOWER_PART;
+	enum GsTowerRule rule = t->way[(floor - 1) % GS_TOWER_PART];
+	*color = COL_TEXT;
+	if (step % 5 == 0 || floor == GS_TOWER_LAST) {
+		*color = COL_BAD;
+		return step ? "jefe con recompensa" : "jefe, y se guarda";
+	}
+	if (rule) {
+		*color = rule == RULE_GOLD ? COL_GOLD : COL_BAD;
+		return rules[rule].text;
+	}
+	if (step == 2 && floor > t->best) {
+		return "al ganar, un cofre";
+	}
+	return step == 4 ? "luego, un mercader" : step == 7 ? "luego, una fuente" : "combate normal";
+}
+
+/* La linea de debajo del camino: el aviso, o que hay en el piso tocado */
+static void _drawInfo(struct GUIFont* font, const struct GsTowerPageView* view) {
+	const struct GsTowerView* t = &view->tower;
+	int w = t->parts > 1 ? 320 - OTHER_W : 320;
+	u32 color = COL_GOLD;
+	char text[96];
+	gsUiWindow(0, INFO_Y, w, INFO_H);
+	if (t->note) {
+		snprintf(text, sizeof(text), "%s", gsT(notes[t->note]));
+	} else if (view->sure) {
+		snprintf(text, sizeof(text), "%s", gsT(t->floor % GS_TOWER_PART == 1 ? "Tu avance está guardado" : "Perderás los pisos sin guardar"));
+		color = t->floor % GS_TOWER_PART == 1 ? COL_GOOD : COL_BAD;
+	} else if (t->state != TOWER_LOBBY) {
+		snprintf(text, sizeof(text), "%s", gsT("Combate en curso"));
+	} else if (t->moving) {
+		snprintf(text, sizeof(text), "%s", gsT("Un momento..."));
+		color = COL_LABEL;
+	} else if (t->busy) {
+		snprintf(text, sizeof(text), "%s", gsT("Cierra el menú o el diálogo"));
+	} else {
+		char floor[24];
+		const char* tell = gsT(_tellFloor(t, view->look, &color));
+		snprintf(floor, sizeof(floor), gsT("Piso %i"), view->look);
+		snprintf(text, sizeof(text), "%s: %s", floor, tell);
+	}
+	text[gsUiFit(font, text, w - 16)] = 0;
+	gsUiText(font, w / 2, INFO_Y + 14, GUI_ALIGN_HCENTER, color, "%s", text);
+	if (t->parts > 1) {
+		gsUiButton(font, w, INFO_Y, OTHER_W, INFO_H, BTN_ON, "Otros pisos");
+	}
+}
+
+/* Lo que se hace casi siempre, a lo grande: luchar y curarse */
+static void _drawFight(struct GUIFont* font, int x, int y, int w, int h, bool can) {
+	const char* text = gsT("Luchar");
+	gsUiPanel(x, y, w, h, can ? BTN_RED : BTN_OFF);
+	if (h >= GS_COMMAND_SIDE * 2 + 20) {
+		gsUiCommandBig(CMD_FIGHT, x + w / 2 - GS_COMMAND_SIDE, y + 5, can);
+		gsUiTitle(font, x + w / 2, y + h - 8, GUI_ALIGN_HCENTER, can ? COL_TEXT : COL_OFF, text);
+	} else {
+		gsUiCommand(CMD_FIGHT, x + w / 2 - 42, y + (h - GS_COMMAND_SIDE) / 2, can);
+		gsUiTitle(font, x + w / 2 - 12, y + h / 2 + 5, GUI_ALIGN_LEFT, can ? COL_TEXT : COL_OFF, text);
+	}
+}
+
+/* Lo que se hace casi siempre, a lo grande, y las seis puertas, cada una con su dibujo */
+static void _drawActs(struct GUIFont* font, const struct GsTowerPageView* view) {
 	const struct GsTowerView* t = &view->tower;
 	bool can = t->state == TOWER_LOBBY && !t->busy;
-	bool leaps = t->parts > LEAP;
-	int part = _part(t);
-	int left = leaps ? PART_W * 2 : PART_W;
-	enum GsButton on = view->doubt == DOUBT_PART ? BTN_LIT : BTN_ON;
-	enum GsButton down = can && part > 0 ? on : BTN_OFF;
-	enum GsButton up = can && part + 1 < t->parts ? on : BTN_OFF;
-	gsUiButton(font, left - PART_W, PART_Y, PART_W, PART_H, down, "-10");
-	gsUiButton(font, 320 - left, PART_Y, PART_W, PART_H, up, "+10");
-	if (leaps) {
-		/* Con muchos tramos, tambien de cien en cien pisos */
-		gsUiButton(font, 0, PART_Y, PART_W, PART_H, down, "-100");
-		gsUiButton(font, 320 - PART_W, PART_Y, PART_W, PART_H, up, "+100");
-	}
+	bool heals = can && t->hurt && t->shards >= t->heal;
+	int h = 206 - ACT_Y;
+	int i;
 	if (t->offer.floor) {
-		gsUiButton(font, left, PART_Y, 320 - left * 2, PART_H, BTN_LIT, "Elige tu recompensa");
-		return;
-	}
-	if (view->over) {
-		gsUiButton(font, left, PART_Y, 320 - left * 2, PART_H, BTN_ON, "Resumen del tramo");
-		return;
-	}
-	gsUiWindow(left, PART_Y, 320 - left * 2, PART_H);
-	if (t->best) {
-		gsUiText(font, 160, PART_Y + 15, GUI_ALIGN_HCENTER, COL_GOLD, "Tu récord: piso %i", t->best);
+		gsUiPanel(0, ACT_Y, FIGHT_W, h, BTN_GOLD);
+		gsUiCommandBig(CMD_ITEM, FIGHT_W / 2 - GS_COMMAND_SIDE, ACT_Y + 5, true);
+		gsUiText(font, FIGHT_W / 2, ACT_Y + h - 8, GUI_ALIGN_HCENTER, COL_TEXT, "Tu recompensa");
+	} else if (view->event.kind) {
+		_drawFight(font, 0, ACT_Y, FIGHT_W, FIGHT_SMALL, can);
+		gsUiButton(font, 0, ACT_Y + FIGHT_SMALL, FIGHT_W, h - FIGHT_SMALL, BTN_GOLD, events[view->event.kind].door);
+		gsUiBadge(FIGHT_W - 11, ACT_Y + FIGHT_SMALL + 9);
 	} else {
-		gsUiText(font, 160, PART_Y + 15, GUI_ALIGN_HCENTER, COL_LABEL, "Aún no has subido");
+		_drawFight(font, 0, ACT_Y, FIGHT_W, h, can);
+	}
+	const struct {
+		enum GsCommand icon;
+		const char* name;
+		enum GsButton state;
+		bool calls;
+	} doors[] = {
+		[DOOR_HEAL] = { CMD_PSYNERGY, t->hurt ? "Curar" : "Sanos", heals ? BTN_GREEN : BTN_OFF, false },
+		[DOOR_SHOP] = { CMD_COINS, "Tienda", BTN_ON, false },
+		[DOOR_WHEEL] = { CMD_SUMMON, "Ruleta", BTN_ON, view->wheel.ready },
+		[DOOR_DAILY] = { CMD_MONSTER, "Reto", BTN_ON, view->daily.height && !view->daily.won },
+		[DOOR_DIARY] = { CMD_GUIDE, "Diario", BTN_ON, false },
+		[DOOR_LEAVE] = { CMD_LEAVE, view->sure ? "¿Salir?" : "Salir", !can ? BTN_OFF : view->sure ? BTN_RED : BTN_ON, false },
+	};
+	for (i = 0; i <= DOOR_LEAVE; ++i) {
+		int x = FIGHT_W + i % 3 * DOOR_W;
+		int y = ACT_Y + i / 3 * DOOR_H;
+		bool on = doors[i].state != BTN_OFF;
+		gsUiPanel(x, y, DOOR_W, DOOR_H, doors[i].state);
+		if (i == DOOR_HEAL) {
+			gsUiSpell(72, x + (t->hurt ? 9 : DOOR_W / 2 - 8), y + 6, on);
+			if (t->hurt) {
+				gsUiText(font, x + DOOR_W - 9, y + 18, GUI_ALIGN_RIGHT, t->shards >= t->heal ? COL_GOLD : COL_BAD, "%i", t->heal);
+			}
+		} else {
+			gsUiCommand(doors[i].icon, x + (DOOR_W - GS_COMMAND_SIDE) / 2, y + 3, on);
+		}
+		gsUiText(font, x + DOOR_W / 2, y + DOOR_H - 4, GUI_ALIGN_HCENTER, on ? COL_TEXT : COL_OFF, "%s", gsT(doors[i].name));
+		if (doors[i].calls) {
+			gsUiBadge(x + DOOR_W - 11, y + 10);
+		}
 	}
 }
 
 static void _drawTower(struct GUIFont* font, const struct GsTowerPageView* view) {
 	const struct GsTowerView* t = &view->tower;
-	const char* help = "Pisa el círculo para subir";
-	u32 color = COL_LABEL;
-	char text[32];
-	int y = 42;
-	gsUiWindow(0, 0, 320, PATH_Y);
+	bool can = t->state == TOWER_LOBBY && !t->busy;
+	char text[48];
+	int y = 38;
+	gsUiScene(0, 0, 320, PATH_Y);
 	_drawFoes(t->foes, FOES_Y, PATH_Y, t->boss && !t->met);
-	snprintf(text, sizeof(text), gsT("Piso %i"), t->floor);
-	gsUiTitle(font, 12, 20, GUI_ALIGN_LEFT, COL_TEXT, text);
-	gsUiText(font, 12, 36, GUI_ALIGN_LEFT, t->boss ? COL_BAD : COL_LABEL, t->boss ? "Jefe de nivel %i" : "Nivel %i", t->level);
+	snprintf(text, sizeof(text), gsT(t->hard ? "Piso %i, difícil" : "Piso %i"), t->floor);
+	gsUiPanel(4, 4, WHO_W, WHO_W, can ? BTN_ON : BTN_OFF);
+	gsUiFace(font, t->walker, 8, 8, WHO_W - 8);
+	gsUiTitle(font, 45, 20, GUI_ALIGN_LEFT, t->hard ? COL_GOLD : COL_TEXT, text);
+	gsUiText(font, 45, 34, GUI_ALIGN_LEFT, t->boss ? COL_BAD : COL_LABEL, t->boss ? "Jefe de nivel %i" : "Enemigos: nv. %i", t->level);
 	_drawShards(font, t);
-	if (t->canHard) {
-		gsUiButton(font, HARD_X, HARD_Y, HARD_W, HARD_H, t->state != TOWER_LOBBY || t->busy ? BTN_OFF : t->hard || view->doubt == DOUBT_HARD ? BTN_LIT : BTN_ON, t->hard ? "Modo difícil: sí" : "Modo difícil: no");
-		if (t->hard) {
-			help = "Pegan más y dan el doble";
-			color = COL_GOLD;
-		}
-	}
 	if (t->rule) {
 		_icon(rules[t->rule].icon, 10, y, true);
 		gsUiText(font, 30, y + 12, GUI_ALIGN_LEFT, COL_BAD, "%s", gsT(rules[t->rule].name));
-		help = rules[t->rule].text;
-		color = COL_BAD;
-		y += 20;
+		y += 16;
 	}
 	if (t->blessing) {
 		gsUiSpell(blessings[t->blessing].icon, 10, y, true);
 		gsUiText(font, 30, y + 12, GUI_ALIGN_LEFT, COL_GOOD, "%s", gsT(blessings[t->blessing].name));
-		if (!t->rule) {
-			help = blessings[t->blessing].text;
-			color = COL_GOOD;
+		y += 16;
+	}
+	if (t->best && y < 60) {
+		gsUiText(font, 12, 64, GUI_ALIGN_LEFT, COL_LABEL, "Récord: piso %i", t->best);
+	}
+	_drawPath(font, t, view->look);
+	_drawInfo(font, view);
+	_drawActs(font, view);
+}
+
+/* Todos los tramos abiertos: se toca uno y se sube desde ahi */
+static void _drawParts(struct GUIFont* font, const struct GsTowerPageView* view) {
+	const struct GsTowerView* t = &view->tower;
+	bool can = t->state == TOWER_LOBBY && !t->busy;
+	char text[48];
+	int i;
+	_drawHead(font, t, CMD_CONTINUE, view->doubt ? "¿Perder los pisos sin guardar?" : "¿Desde qué piso?");
+	gsUiButton(font, 0, HEAD_H, MODE_W, MODE_H, !can || !t->canHard ? BTN_OFF : t->hard || view->doubt == DOUBT_HARD ? BTN_LIT : BTN_ON, t->hard ? "Modo difícil: sí" : "Modo difícil: no");
+	if (view->over) {
+		gsUiButton(font, MODE_W, HEAD_H, 320 - MODE_W, MODE_H, BTN_ON, "Resumen del tramo");
+	} else {
+		gsUiWindow(MODE_W, HEAD_H, 320 - MODE_W, MODE_H);
+		gsUiText(font, (MODE_W + 320) / 2, HEAD_H + 16, GUI_ALIGN_HCENTER, t->hard ? COL_GOLD : COL_LABEL, t->hard ? "Doble de fragmentos" : "Más difícil, más premio");
+	}
+	gsUiWindow(0, PARTS_Y, 320, STRIP_Y - PARTS_Y);
+	for (i = 0; i < PART_PAGE && view->page * PART_PAGE + i < t->parts; ++i) {
+		int part = view->page * PART_PAGE + i;
+		int first = part * GS_TOWER_PART + 1;
+		int last = first + GS_TOWER_PART - 1;
+		bool lit = view->doubt ? view->pick == part + 1 : part == _part(t);
+		snprintf(text, sizeof(text), "%i-%i", first, last > GS_TOWER_LAST ? GS_TOWER_LAST : last);
+		int x = i % PART_COLUMNS * PART_W;
+		int y = PARTS_Y + i / PART_COLUMNS * PART_H;
+		last = last > GS_TOWER_LAST ? GS_TOWER_LAST : last;
+		gsUiPanel(x, y, PART_W, PART_H, !can ? BTN_OFF : lit ? view->doubt ? BTN_RED : BTN_LIT : BTN_ON);
+		/* El jefe del final del tramo; en sombra hasta vencerlo */
+		gsBestiaryPicture(gsTowerGuard(last), x + 5, y + 5, PART_W - 10, PART_H - 23, t->best < last);
+		gsUiText(font, x + PART_W / 2, y + PART_H - 8, GUI_ALIGN_HCENTER, can ? COL_TEXT : COL_OFF, "%s", text);
+		if (t->best >= last) {
+			gsUiCheck(x + PART_W - 15, y + 7);
 		}
 	}
-	_drawPath(font, t);
-	_drawPart(font, view);
-	gsUiIconButton(font, 0, DOORS_Y, DOOR_W, DOORS_H, BTN_ON, CMD_COINS, "Tienda");
-	gsUiIconButton(font, DOOR_W, DOORS_Y, DOOR_W, DOORS_H, view->daily.height && !view->daily.won ? BTN_LIT : BTN_ON, CMD_FIGHT, "Reto");
-	gsUiIconButton(font, DOOR_W * 2, DOORS_Y, DOOR_W, DOORS_H, BTN_ON, CMD_GUIDE, "Diario");
-	gsUiIconButton(font, DOOR_W * 3, DOORS_Y, 320 - DOOR_W * 3, DOORS_H, t->state != TOWER_LOBBY || t->busy ? BTN_OFF : view->sure ? BTN_LIT : BTN_ON, CMD_LEAVE, view->sure ? "¿Seguro?" : "Salir");
-	if (view->doubt) {
-		help = "Tendrás que repetir este tramo";
-		color = COL_BAD;
-	}
-	_drawStrip(font, view, color, help);
+	_drawStrip(font, view, view->doubt ? COL_BAD : COL_LABEL, view->doubt ? "Toca otra vez" : view->pages > 1 ? "Elige pisos" : "Repítelos si te falta nivel");
 }
 
 /* Lo que da un objeto puesto, en el orden del juego: del 7 al 14, en decimas */
@@ -703,16 +1004,16 @@ static void _describe(struct GUIFont* font, int item, const struct GsGearStats* 
 }
 
 /* Las caras de quienes lo pueden llevar, a la derecha */
-static void _drawUsers(struct GUIFont* font, int who, int y, int h) {
+static void _drawUsers(struct GUIFont* font, int who, int right, int y, int h) {
 	int users = __builtin_popcount(who & 0xFF);
 	int j;
 	if (users == FACES) {
-		gsUiText(font, 311, y + h / 2 + 4, GUI_ALIGN_RIGHT, COL_LABEL, "Todos");
+		gsUiText(font, right, y + h / 2 + 4, GUI_ALIGN_RIGHT, COL_LABEL, "Todos");
 		return;
 	}
 	/* Si no caben, unos un poco por encima de otros */
 	int step = users > 4 ? (FACES_W - FACE_W) / (users - 1) : FACE_W + 1;
-	int x = 311 - FACE_W - (users - 1) * step;
+	int x = right - FACE_W - (users - 1) * step;
 	for (j = 0; j < FACES; ++j) {
 		if (who >> j & 1) {
 			gsUiFace(font, j, x, y + (h - FACE_W) / 2, FACE_W);
@@ -723,10 +1024,24 @@ static void _drawUsers(struct GUIFont* font, int who, int y, int h) {
 
 /* Las dos partes de la tienda */
 static void _drawTabs(struct GUIFont* font, const struct GsTowerView* t, bool forge) {
-	gsUiButton(font, 0, 0, TAB_W, HEAD_H, forge ? BTN_ON : BTN_LIT, "Comprar");
-	gsUiButton(font, TAB_W, 0, TAB_W, HEAD_H, forge ? BTN_LIT : BTN_ON, "Mejorar");
+	gsUiIconButton(font, 0, 0, TAB_W, HEAD_H, forge ? BTN_ON : BTN_LIT, CMD_COINS, "Comprar");
+	gsUiPanel(TAB_W, 0, TAB_W, HEAD_H, forge ? BTN_LIT : BTN_ON);
+	gsUiItem(1, TAB_W + 10, 7);
+	gsUiText(font, TAB_W + 63, HEAD_H / 2 + 5, GUI_ALIGN_HCENTER, COL_TEXT, "Mejorar");
 	gsUiWindow(TAB_W * 2, 0, 320 - TAB_W * 2, HEAD_H);
 	_drawShards(font, t);
+}
+
+/* Lo que cuesta algo y el boton de pagarlo, abajo a la derecha */
+static void _drawPay(struct GUIFont* font, const struct GsTowerView* t, const char* action, int price) {
+	bool on = t->shards >= price && t->state == TOWER_LOBBY && !t->busy;
+	char text[16];
+	snprintf(text, sizeof(text), "%i", price);
+	int x = BUY_X + BUY_W / 2 - (gsUiWidth(font, text, strlen(text)) + 18) / 2;
+	gsUiPanel(BUY_X, BUY_Y, BUY_W, BUY_H, on ? BTN_GREEN : BTN_OFF);
+	gsUiText(font, BUY_X + BUY_W / 2, BUY_Y + BUY_H / 2 + 5, GUI_ALIGN_HCENTER, on ? COL_TEXT : COL_OFF, "%s", gsT(action));
+	gsUiItem(SHARD_ICON, x, BUY_Y - 18);
+	gsUiText(font, x + 18, BUY_Y - 6, GUI_ALIGN_LEFT, t->shards >= price ? COL_GOLD : COL_BAD, "%s", text);
 }
 
 /* El nombre de un objeto, con sus mejoras detras */
@@ -744,7 +1059,7 @@ static void _nameOf(int item, char* out, size_t size) {
 /* De quien, que lleva puesto y cuanto cuesta y suma cada mejora */
 static void _drawForge(struct GUIFont* font, const struct GsTowerPageView* view) {
 	const struct GsTowerView* t = &view->tower;
-	const struct GsTowerForge* picked = view->pick ? &view->forges[view->pick - 1] : NULL;
+	const struct GsTowerForge* f = &view->forges[view->pick];
 	char name[64];
 	int i;
 	_drawTabs(font, t, true);
@@ -753,59 +1068,79 @@ static void _drawForge(struct GUIFont* font, const struct GsTowerPageView* view)
 		gsUiPanel(x, HEAD_H, 320 / FACES, FACES_H, i == view->smith ? BTN_LIT : BTN_ON);
 		gsUiFace(font, i, x + (320 / FACES - 26) / 2, HEAD_H + (FACES_H - 26) / 2, 26);
 	}
-	for (i = 0; i < GS_TOWER_ROWS; ++i) {
-		const struct GsTowerForge* f = &view->forges[i];
-		int y = FORGE_Y + i * FORGE_H;
-		int h = i == GS_TOWER_ROWS - 1 ? STRIP_Y - y : FORGE_H;
-		if (!f->item) {
-			gsUiWindow(0, y, 320, STRIP_Y - y);
-			if (!i) {
-				gsUiText(font, 160, y + 60, GUI_ALIGN_HCENTER, COL_LABEL, "No lleva nada que se pueda mejorar");
-			}
-			break;
+	for (i = 0; i < GS_TOWER_FORGES; ++i) {
+		const struct GsTowerForge* piece = &view->forges[i];
+		int x = i * FORGE_W;
+		if (!piece->item) {
+			gsUiWindow(x, FORGE_Y, FORGE_W, FORGE_H);
+			continue;
 		}
-		gsUiPanel(0, y, 320, h, f->price ? view->pick == i + 1 ? BTN_LIT : BTN_ON : BTN_OFF);
-		gsUiItem(gsItemsIcon(f->item), 8, y + (h - GS_ICON_SIDE) / 2);
-		_nameOf(f->item, name, sizeof(name));
-		gsUiText(font, 30, y + h / 2 + 4, GUI_ALIGN_LEFT, f->level ? COL_GOLD : COL_TEXT, "%.*s", gsUiFit(font, name, 138), name);
-		if (f->price) {
-			gsUiText(font, 176, y + h / 2 + 4, GUI_ALIGN_LEFT, COL_GOOD, f->attack ? "Ataque +%i" : "Defensa +%i", f->more);
-			gsUiItem(SHARD_ICON, 248, y + (h - GS_ICON_SIDE) / 2);
-			gsUiText(font, 311, y + h / 2 + 4, GUI_ALIGN_RIGHT, t->shards >= f->price ? COL_GOLD : COL_BAD, "%i", f->price);
-		} else {
-			gsUiText(font, 311, y + h / 2 + 4, GUI_ALIGN_RIGHT, COL_GOLD, "Al máximo");
+		gsUiPanel(x, FORGE_Y, FORGE_W, FORGE_H, i == view->pick ? BTN_LIT : BTN_ON);
+		gsUiItemBig(gsItemsIcon(piece->item), x + (FORGE_W - GS_ICON_SIDE * 2) / 2, FORGE_Y + 5);
+		if (piece->level) {
+			gsUiText(font, x + FORGE_W - 4, FORGE_Y + FORGE_H - 5, GUI_ALIGN_RIGHT, COL_GOLD, "+%i", piece->level);
 		}
 	}
-	_drawStrip(font, view, picked ? COL_GOLD : COL_LABEL, !picked ? "Las piezas iguales mejoran a la vez" : t->shards < picked->price ? "Te faltan fragmentos" : "Toca otra vez para mejorarlo");
+	gsUiWindow(0, FORGE_CARD, 320, STRIP_Y - FORGE_CARD);
+	if (!f->item) {
+		gsUiText(font, 160, FORGE_CARD + 40, GUI_ALIGN_HCENTER, COL_LABEL, "No lleva nada que se pueda mejorar");
+	} else {
+		_nameOf(f->item, name, sizeof(name));
+		gsUiItemBig(gsItemsIcon(f->item), 12, FORGE_CARD + 20);
+		gsUiTitle(font, 54, FORGE_CARD + 22, GUI_ALIGN_LEFT, f->level ? COL_GOLD : COL_TEXT, name);
+		if (f->price) {
+			gsUiArrow(56, FORGE_CARD + 35, true);
+			gsUiText(font, 68, FORGE_CARD + 44, GUI_ALIGN_LEFT, COL_GOOD, f->attack ? "Ataque +%i" : "Defensa +%i", f->more);
+			_drawPay(font, t, "Mejorar", f->price);
+		} else {
+			gsUiText(font, 54, FORGE_CARD + 44, GUI_ALIGN_LEFT, COL_GOLD, "Al máximo");
+		}
+	}
+	_drawStrip(font, view, COL_LABEL, f->price && t->shards < f->price ? "Te faltan fragmentos" : "Las piezas iguales mejoran a la vez");
 }
 
 /* Lo que vende el tendero, que alli solo dice el nombre */
 static void _drawGear(struct GUIFont* font, const struct GsTowerPageView* view) {
 	const struct GsTowerView* t = &view->tower;
+	int item = view->rows[view->pick].item;
+	const struct GsGearStats* s = &view->rows[view->pick].stats;
 	char text[96];
 	int i;
 	_drawTabs(font, t, false);
 	for (i = 0; i < GS_TOWER_ROWS; ++i) {
-		const struct GsGearStats* s = &view->rows[i].stats;
-		int item = view->rows[i].item;
-		int y = HEAD_H + i * ROW_H;
-		int h = i == GS_TOWER_ROWS - 1 ? STRIP_Y - y : ROW_H;
-		gsUiWindow(0, y, 320, h);
-		if (!item) {
+		int id = view->rows[i].item;
+		int price = view->rows[i].stats.price;
+		int x = i % GOODS_COLUMNS * GOODS_W;
+		int y = HEAD_H + i / GOODS_COLUMNS * GOODS_H;
+		if (!id) {
+			gsUiWindow(x, y, GOODS_W, GOODS_H);
 			continue;
 		}
-		gsUiItem(gsItemsIcon(item), 8, y + (h - GS_ICON_SIDE) / 2);
-		_nameOf(item, text, sizeof(text));
-		gsUiText(font, 30, y + 13, GUI_ALIGN_LEFT, COL_TEXT, "%s", text);
-		gsUiText(font, s->kind && s->kind != 6 ? FACES_X - 6 : 311, y + 13, GUI_ALIGN_RIGHT, t->shards >= s->price ? COL_GOLD : COL_BAD, "%i", s->price);
-		_describe(font, item, s, text, sizeof(text));
-		gsUiText(font, 30, y + 25, GUI_ALIGN_LEFT, COL_LABEL, "%s", text);
-		if (s->kind == 0 || s->kind == 6) {
-			continue;
-		}
-		_drawUsers(font, s->users, y, h);
+		gsUiPanel(x, y, GOODS_W, GOODS_H, i == view->pick ? BTN_LIT : BTN_ON);
+		gsUiItemBig(gsItemsIcon(id), x + (GOODS_W - GS_ICON_SIDE * 2) / 2, y + 2);
+		gsUiText(font, x + GOODS_W / 2, y + GOODS_H - 4, GUI_ALIGN_HCENTER, t->shards >= price ? COL_GOLD : COL_BAD, "%i", price);
 	}
-	_drawStrip(font, view, COL_LABEL, "Habla con el tendero");
+	gsUiWindow(0, GOODS_CARD, 320, STRIP_Y - GOODS_CARD);
+	const char* help = "Toca uno para verlo";
+	if (item) {
+		_nameOf(item, text, sizeof(text));
+		gsUiTitle(font, 10, GOODS_CARD + 18, GUI_ALIGN_LEFT, COL_TEXT, text);
+		_describe(font, item, s, text, sizeof(text));
+		text[gsUiFit(font, text, BUY_X - 14)] = 0;
+		gsUiText(font, 10, GOODS_CARD + 31, GUI_ALIGN_LEFT, COL_LABEL, "%s", text);
+		if (s->kind && s->kind != 6) {
+			int users = __builtin_popcount(s->users & 0xFF);
+			_drawUsers(font, s->users, users == FACES ? 10 + gsUiWidth(font, gsT("Todos"), strlen(gsT("Todos"))) : 10 + (users > 4 ? FACES_W : users * (FACE_W + 1)), GOODS_CARD + 34, FACE_W);
+		}
+		_drawPay(font, t, "Comprar", s->price);
+		if (t->shards < s->price) {
+			help = "Te faltan fragmentos";
+		}
+	}
+	if (t->busy && !t->moving) {
+		help = "Cierra antes el menú";
+	}
+	_drawStrip(font, view, COL_LABEL, help);
 }
 
 /* Objeto, fragmentos o ayuda: se toca una vez para verlo elegido y otra para quedarselo */
@@ -840,6 +1175,25 @@ static void _drawChoice(struct GUIFont* font, const struct GsTowerPageView* view
 		gsUiText(font, 56, y + h / 2 + 13, GUI_ALIGN_LEFT, COL_TEXT, "%s", text);
 	}
 	_drawStrip(font, view, COL_LABEL, "La ayuda dura hasta que se guarde");
+}
+
+/* Los ocho: el que se toque sera quien camine por la sala */
+static void _drawWalk(struct GUIFont* font, const struct GsTowerPageView* view) {
+	const struct GsTowerView* t = &view->tower;
+	bool can = t->state == TOWER_LOBBY && !t->busy && !t->moving;
+	char name[24];
+	int i;
+	_drawHead(font, t, CMD_STATUS, "¿Quién camina?");
+	for (i = 0; i < FACES; ++i) {
+		int x = i % 4 * WALK_W;
+		int y = HEAD_H + i / 4 * WALK_H;
+		int h = i < 4 ? WALK_H : STRIP_Y - y;
+		gsUiPanel(x, y, WALK_W, h, i == t->walker ? BTN_LIT : can ? BTN_ON : BTN_OFF);
+		gsUiFace(font, i, x + (WALK_W - GS_FACE_SIDE) / 2, y + 12, GS_FACE_SIDE);
+		gsTowerName(i, name, sizeof(name));
+		gsUiText(font, x + WALK_W / 2, y + 60, GUI_ALIGN_HCENTER, i == t->walker ? COL_GOLD : COL_TEXT, "%s", name);
+	}
+	_drawStrip(font, view, COL_LABEL, can ? "No cambia quién lucha" : t->state != TOWER_LOBBY ? "Combate en curso" : t->moving ? "Un momento..." : "Cierra el menú o el diálogo");
 }
 
 static void _drawDiary(struct GUIFont* font, const struct GsTowerPageView* view) {
@@ -966,6 +1320,9 @@ static void _where(const struct GsTowerPiece* piece, char* out, size_t size) {
 	case SOURCE_LEVEL:
 		snprintf(out, size, gsT("Se aprende en el nivel %i"), piece->first);
 		break;
+	case SOURCE_WILD:
+		snprintf(out, size, "%s", gsT("Suelto por la torre, o en la ruleta"));
+		break;
 	default:
 		snprintf(out, size, "%s", gsT("En cofres, retos y jefes repetidos"));
 		break;
@@ -1006,9 +1363,9 @@ static void _drawShelf(struct GUIFont* font, const struct GsTowerPageView* view)
 	_where(piece, text, sizeof(text));
 	gsUiText(font, 12, CARD_Y + 39, GUI_ALIGN_LEFT, COL_LABEL, "%s", text);
 	if (view->album == ALBUM_SPELLS) {
-		_drawUsers(font, 1 << piece->who, CARD_Y, STRIP_Y - CARD_Y);
+		_drawUsers(font, 1 << piece->who, 311, CARD_Y, STRIP_Y - CARD_Y);
 	} else if (view->album < ALBUM_THINGS) {
-		_drawUsers(font, view->prize.users, CARD_Y, STRIP_Y - CARD_Y);
+		_drawUsers(font, view->prize.users, 311, CARD_Y, STRIP_Y - CARD_Y);
 	}
 	_drawStrip(font, view, COL_LABEL, "Toca uno para verlo");
 }
@@ -1134,6 +1491,139 @@ static void _drawLap(struct GUIFont* font, const struct GsTowerPageView* view) {
 	}
 }
 
+/* Las dos cosas de cada dia */
+static void _drawToday(struct GUIFont* font, const struct GsTowerView* t, bool wheel) {
+	gsUiIconButton(font, 0, 0, TAB_W, HEAD_H, wheel ? BTN_LIT : BTN_ON, CMD_SUMMON, "Ruleta");
+	gsUiIconButton(font, TAB_W, 0, TAB_W, HEAD_H, wheel ? BTN_ON : BTN_LIT, CMD_MONSTER, "Reto");
+	gsUiWindow(TAB_W * 2, 0, 320 - TAB_W * 2, HEAD_H);
+	_drawShards(font, t);
+}
+
+static void _slotIcon(const struct GsTowerWheel* w, int slot, int x, int y, bool bright) {
+	int id = w->slots[slot].id;
+	switch (w->slots[slot].kind) {
+	case SLOT_SHARDS:
+		gsUiItemDim(SHARD_ICON, x, y, bright);
+		break;
+	case SLOT_ITEM:
+		gsUiItemDim(gsItemsIcon(id), x, y, bright);
+		break;
+	case SLOT_DJINNI:
+		gsUiOrb(id / DJINN_EACH, bright ? ORB_FULL : ORB_RING, x + 3, y + 3);
+		break;
+	case SLOT_SUMMON:
+		gsUiSpell(gsSpellsIcon(id), x, y, bright);
+		break;
+	}
+}
+
+static void _slotName(const struct GsTowerWheel* w, int slot, char* out, size_t size) {
+	int id = w->slots[slot].id;
+	out[0] = 0;
+	if (w->slots[slot].kind == SLOT_SHARDS) {
+		snprintf(out, size, gsT("%i fragmentos"), w->slots[slot].shards);
+	} else if (w->slots[slot].kind == SLOT_ITEM) {
+		_nameOf(id, out, size);
+	} else {
+		snprintf(out, size, "%s", gsSpellsName(w->slots[slot].kind == SLOT_DJINNI ? DJINN_SPELLS + id : id));
+	}
+}
+
+/* Los premios de la semana, y donde cae la tirada de hoy */
+static void _drawWheel(struct GUIFont* font, const struct GsTowerPageView* view) {
+	/* Un circulo de radio 52, desde arriba y a la derecha */
+	static const int8_t places[GS_TOWER_WHEEL][2] = { { 0, -56 }, { 42, -40 }, { 54, 0 }, { 42, 40 }, { 0, 56 }, { -42, 40 }, { -54, 0 }, { -42, -40 } };
+	static const char* const kinds[] = { "", "Un objeto", "Un Djinni", "Una invocación" };
+	const struct GsTowerWheel* w = &view->wheel;
+	const struct GsTowerView* t = &view->tower;
+	bool can = t->state == TOWER_LOBBY && !t->busy;
+	bool turning = view->spot >= 0;
+	int lit = turning ? view->spot : view->fallen ? w->hit : view->pick - 1;
+	char name[48], text[96];
+	u32 color = COL_LABEL;
+	int i;
+	_drawToday(font, t, true);
+	gsUiWindow(0, HEAD_H, RING_W, STRIP_Y - HEAD_H);
+	gsUiWindow(RING_W, HEAD_H, 320 - RING_W, STRIP_Y - HEAD_H);
+	for (i = 0; w->open && i < GS_TOWER_WHEEL; ++i) {
+		int x = RING_X + places[i][0];
+		int y = RING_Y + places[i][1];
+		int line = SLOT_Y + i * SLOT_H;
+		gsUiPanel(x - RING_CELL / 2, y - RING_CELL / 2, RING_CELL, RING_CELL, i == lit ? BTN_LIT : BTN_ON);
+		_slotIcon(w, i, x - GS_ICON_SIDE / 2, y - GS_ICON_SIDE / 2, i == lit || !w->slots[i].have);
+		if (i == lit) {
+			gsRect(RING_W + 5, line, 320 - RING_W - 10, SLOT_H, 0xFFE7A629);
+		}
+		_slotIcon(w, i, RING_W + 8, line, true);
+		_slotName(w, i, name, sizeof(name));
+		name[gsUiFit(font, name, 108)] = 0;
+		gsUiText(font, RING_W + 28, line + 13, GUI_ALIGN_LEFT, i == lit ? COL_TEXT : w->slots[i].have ? COL_OFF : w->slots[i].kind == SLOT_SHARDS ? COL_TEXT : COL_GOLD, "%s", name);
+		gsUiText(font, 311, line + 13, GUI_ALIGN_RIGHT, i == lit ? COL_TEXT : COL_LABEL, "%i%%", w->slots[i].chance);
+	}
+	gsUiButton(font, RING_X - SPIN_W / 2, RING_Y - SPIN_H / 2, SPIN_W, SPIN_H, w->ready && can ? BTN_GREEN : BTN_OFF, turning ? "..." : w->ready ? "Girar" : "Mañana");
+	if (turning || !w->open) {
+		snprintf(text, sizeof(text), "%s", gsT(turning ? "¡Suerte!" : "Un momento..."));
+	} else if (view->fallen && w->hit >= 0) {
+		color = w->again ? COL_TEXT : COL_GOLD;
+		_slotName(w, w->hit, name, sizeof(name));
+		if (w->again) {
+			snprintf(text, sizeof(text), gsT("Repetido: ganas %i fragmentos"), w->won);
+		} else {
+			snprintf(text, sizeof(text), gsT("¡Has ganado %s!"), name);
+		}
+	} else if (view->pick) {
+		i = view->pick - 1;
+		color = COL_TEXT;
+		if (w->slots[i].have) {
+			snprintf(text, sizeof(text), gsT("Ya lo tienes: daría %i fragmentos"), w->slots[i].shards);
+		} else if (w->slots[i].kind == SLOT_ITEM) {
+			struct GsGearStats stats;
+			gsGearStats(w->slots[i].id, &stats);
+			_describe(font, w->slots[i].id, &stats, text, sizeof(text));
+		} else {
+			_slotName(w, i, text, sizeof(text));
+			if (w->slots[i].kind != SLOT_SHARDS) {
+				snprintf(text, sizeof(text), "%s", gsT(kinds[w->slots[i].kind]));
+			}
+		}
+	} else if (w->ready) {
+		snprintf(text, sizeof(text), "%s", gsT(can ? "Una tirada gratis cada día" : "Cierra antes el menú"));
+	} else {
+		snprintf(text, sizeof(text), gsT(w->days > 1 ? "Premios nuevos en %i días" : "Mañana, premios nuevos"), w->days);
+	}
+	text[gsUiFit(font, text, 320 - BACK_W - 16)] = 0;
+	_drawStrip(font, view, color, text);
+}
+
+/* Lo que ha aparecido: quien es, que da y el boton */
+static void _drawEvent(struct GUIFont* font, const struct GsTowerPageView* view) {
+	const struct GsTowerEvent* e = &view->event;
+	const struct GsTowerView* t = &view->tower;
+	bool can = t->state == TOWER_LOBBY && !t->busy;
+	char text[64];
+	_drawHead(font, t, CMD_FIGHT, events[e->kind].name);
+	gsUiScene(0, HEAD_H, 320, PRIZE_Y - HEAD_H);
+	_drawFoes(e->foes, HEAD_H + 5, PRIZE_Y, false);
+	gsUiText(font, 12, HEAD_H + 17, GUI_ALIGN_LEFT, COL_BAD, "Nivel %i", e->level);
+	gsUiWindow(0, PRIZE_Y, 320, FIGHT_Y - PRIZE_Y);
+	if (e->djinni >= 0) {
+		gsUiOrb(e->djinni / DJINN_EACH, ORB_FULL, 14, PRIZE_Y + 9);
+		snprintf(text, sizeof(text), "%s", gsSpellsName(DJINN_SPELLS + e->djinni));
+	} else {
+		gsUiItem(gsItemsIcon(e->item), 11, PRIZE_Y + 6);
+		_nameOf(e->item, text, sizeof(text));
+	}
+	gsUiText(font, 32, PRIZE_Y + 18, GUI_ALIGN_LEFT, e->have ? COL_OFF : COL_GOLD, "%s", text);
+	if (e->have) {
+		gsUiText(font, 124, PRIZE_Y + 18, GUI_ALIGN_LEFT, COL_LABEL, "Ya lo tienes: da más");
+	}
+	gsUiItem(SHARD_ICON, 246, PRIZE_Y + 6);
+	gsUiText(font, 308, PRIZE_Y + 18, GUI_ALIGN_RIGHT, COL_GOLD, "%i", e->shards);
+	gsUiText(font, 12, PRIZE_Y + 36, GUI_ALIGN_LEFT, COL_TEXT, "%s", gsT(events[e->kind].text));
+	_drawFight(font, 0, FIGHT_Y, 320, STRIP_Y - FIGHT_Y, can);
+	_drawStrip(font, view, COL_LABEL, can ? "Se irá al subir otro piso" : "Cierra antes el menú");
+}
+
 /* El combate de hoy, lo que da y los dias seguidos que se llevan */
 static void _drawDaily(struct GUIFont* font, const struct GsTowerPageView* view) {
 	const struct GsTowerDaily* d = &view->daily;
@@ -1141,15 +1631,15 @@ static void _drawDaily(struct GUIFont* font, const struct GsTowerPageView* view)
 	bool can = t->state == TOWER_LOBBY && !t->busy;
 	char text[48];
 	int i;
-	_drawHead(font, t, CMD_FIGHT, "Reto diario");
+	_drawToday(font, t, false);
 	if (!d->height) {
 		gsUiWindow(0, HEAD_H, 320, STRIP_Y - HEAD_H);
 		gsUiText(font, 160, 92, GUI_ALIGN_HCENTER, COL_TEXT, "Cada día, un combate distinto con premio");
 		gsUiText(font, 160, 116, GUI_ALIGN_HCENTER, COL_GOLD, "Supera el piso %i para abrirlo", GS_TOWER_DAILY);
-		_drawStrip(font, view, COL_LABEL, "Pisa el círculo para subir");
+		_drawStrip(font, view, COL_LABEL, "Sigue subiendo para abrirlo");
 		return;
 	}
-	gsUiWindow(0, HEAD_H, 320, DAYS_Y - HEAD_H);
+	gsUiScene(0, HEAD_H, 320, DAYS_Y - HEAD_H);
 	_drawFoes(d->foes, HEAD_H + 5, DAYS_Y, false);
 	gsUiText(font, 12, HEAD_H + 17, GUI_ALIGN_LEFT, d->boss ? COL_BAD : COL_LABEL, d->boss ? "Jefe de nivel %i" : "Nivel %i", d->level);
 	_icon(rules[d->rule].icon, 10, HEAD_H + 25, true);
@@ -1177,7 +1667,7 @@ static void _drawDaily(struct GUIFont* font, const struct GsTowerPageView* view)
 		gsUiWindow(0, FIGHT_Y, 320, STRIP_Y - FIGHT_Y);
 		gsUiText(font, 160, FIGHT_Y + 18, GUI_ALIGN_HCENTER, COL_GOOD, d->hours > 1 ? "¡Superado! El siguiente, en %i horas" : "¡Superado! El siguiente, en una hora", d->hours);
 	} else {
-		gsUiButton(font, 0, FIGHT_Y, 320, STRIP_Y - FIGHT_Y, can ? BTN_LIT : BTN_OFF, "Luchar");
+		_drawFight(font, 0, FIGHT_Y, 320, STRIP_Y - FIGHT_Y, can);
 	}
 	if (d->won || !can) {
 		_drawStrip(font, view, COL_LABEL, d->won ? "Vuelve cada día para no cortar la racha" : "Cierra antes el menú");
@@ -1187,44 +1677,59 @@ static void _drawDaily(struct GUIFont* font, const struct GsTowerPageView* view)
 	}
 }
 
-/* Lo que hay que saber para empezar, con los mismos iconos que luego salen en el camino */
+/* Lo que hay que saber: lo basico, los iconos del camino y lo demas */
 static void _drawHelp(struct GUIFont* font, const struct GsTowerPageView* view) {
+	static const char* const titles[HELP_PAGES] = { "Cómo se juega", "Qué hay en el camino", "Djinn, invocaciones y premios", "Para llegar más alto" };
 	static const struct {
 		struct Icon icon;
+		const char* title;
 		const char* text;
-	} rows[] = {
-		{ { ICON_ITEM, 1 }, "Pisa el círculo y lucha: cada combate es un piso" },
-		{ { ICON_ITEM, SHARD_ICON }, "Ganas fragmentos para gastar en la tienda" },
-		{ { ICON_SPELL, 89 }, "Cada cinco pisos hay un jefe, con recompensa" },
-		{ { ICON_SPELL, 72 }, "Entre pisos te curas poco: visita al sanador" },
-		{ { ICON_SPELL, 142 }, "En el camino hay mercader, cofre y fuente" },
-		{ { ICON_SPELL, 135 }, "Algunos pisos tienen una regla especial" },
-		{ { ICON_ITEM, CHOSEN_ICON }, "Se guarda cada diez pisos; si caes, sigues ahí" },
-		/* Segunda pagina */
-		{ { ICON_ITEM, 191 }, "Tras un jefe eliges una de tres recompensas" },
-		{ { ICON_SPELL, 91 }, "En la tienda también mejoras tu equipo" },
-		{ { ICON_SPELL, 199 }, "Hay un reto cada día: supera siete seguidos" },
-		{ { ICON_ITEM, MEDAL_ICON }, "Modo difícil: más fragmentos y medallas" },
-		{ { ICON_SPELL, 90 }, "El reto y el modo difícil, desde el piso 10" },
-		{ { ICON_SPELL, 142 }, "La colección dice dónde sale cada cosa" },
-		{ { ICON_ITEM, 1 }, "Repite un tramo si te falta nivel o dinero" },
+	} rows[HELP_PAGES][HELP_ROWS] = {
+		{
+			{ { ICON_ITEM, 1 }, "Toca Luchar para subir", "Cada combate ganado es un piso más" },
+			{ { ICON_ITEM, SHARD_ICON }, "Ganas fragmentos", "Son el dinero de la torre: gástalos en la tienda" },
+			{ { ICON_SPELL, 72 }, "Cúrate antes de luchar", "Entre pisos solo recuperas un poco" },
+			{ { ICON_ITEM, CHOSEN_ICON }, "Se guarda cada diez pisos", "Si pierdes, vuelves al último guardado" },
+			{ { ICON_SPELL, 90 }, "Toca un piso del camino", "Te dirá qué te espera en él" },
+		}, {
+			{ { ICON_SPELL, 89 }, "Jefe", "Cada cinco pisos. Al ganar eliges un premio" },
+			{ { ICON_GEM, 0 }, "Cofre", "Fragmentos y un objeto, solo la primera vez" },
+			{ { ICON_SPELL, 142 }, "Mercader", "Trae objetos raros a la tienda durante un piso" },
+			{ { ICON_SPELL, 29 }, "Fuente", "Os cura a todos gratis" },
+			{ { ICON_SPELL, 135 }, "Otros iconos: regla especial", "Tócalos para saber cuál es" },
+		}, {
+			{ { ICON_SPELL, 150 }, "Invocaciones", "Las guardan jefes: mira su icono en el camino" },
+			{ { ICON_ORB, 0 }, "Djinni salvaje", "A veces sale uno al ganar un piso" },
+			{ { ICON_SPELL, 90 }, "Jefe errante", "Difícil, pero guarda un Djinni que te falta" },
+			{ { ICON_SPELL, 118 }, "Ruleta", "Una tirada al día; cambia cada lunes" },
+			{ { ICON_ITEM, SHARD_ICON }, "¿Repetido?", "Se convierte en fragmentos" },
+		}, {
+			{ { ICON_SPELL, 91 }, "Mejora tu equipo", "En la tienda, con la pestaña Mejorar" },
+			{ { ICON_SPELL, 164 }, "¿Te falta nivel?", "Toca Otros pisos y repite los anteriores" },
+			{ { ICON_SPELL, 199 }, "Reto diario, desde el piso 10", "Un combate con premio cada día" },
+			{ { ICON_ITEM, MEDAL_ICON }, "Modo difícil, desde el piso 10", "Medallas, y un Djinni por cada jefe nuevo" },
+			{ { ICON_ITEM, 191 }, "Colección, en el diario", "Dice dónde se consigue cada cosa" },
+		},
 	};
 	int i;
-	_drawHead(font, &view->tower, CMD_GUIDE, "Cómo funciona la torre");
+	_drawHead(font, &view->tower, CMD_GUIDE, titles[view->page]);
 	gsUiWindow(0, HEAD_H, 320, STRIP_Y - HEAD_H);
 	for (i = 0; i < HELP_ROWS; ++i) {
-		int y = HEAD_H + 6 + i * 20;
-		int row = view->page * HELP_ROWS + i;
-		_icon(rows[row].icon, 10, y, true);
-		gsUiText(font, 34, y + 12, GUI_ALIGN_LEFT, COL_TEXT, "%s", gsT(rows[row].text));
+		int y = HEAD_H + 4 + i * 28;
+		_icon(rows[view->page][i].icon, 11, y + 6, true);
+		gsUiText(font, 36, y + 12, GUI_ALIGN_LEFT, COL_GOLD, "%s", gsT(rows[view->page][i].title));
+		gsUiText(font, 36, y + 24, GUI_ALIGN_LEFT, COL_TEXT, "%s", gsT(rows[view->page][i].text));
 	}
-	_drawStrip(font, view, COL_LABEL, "Está siempre en el diario");
+	_drawStrip(font, view, COL_LABEL, "Está en el diario");
 }
 
 void gsTowerPageDraw(struct GUIFont* font, const struct GsTowerPageView* view) {
 	switch (view->which) {
 	case TOWER_PAGE_MAIN:
 		_drawTower(font, view);
+		break;
+	case TOWER_PAGE_PARTS:
+		_drawParts(font, view);
 		break;
 	case TOWER_PAGE_GEAR:
 		_drawGear(font, view);
@@ -1253,8 +1758,17 @@ void gsTowerPageDraw(struct GUIFont* font, const struct GsTowerPageView* view) {
 	case TOWER_PAGE_DAILY:
 		_drawDaily(font, view);
 		break;
+	case TOWER_PAGE_WHEEL:
+		_drawWheel(font, view);
+		break;
+	case TOWER_PAGE_EVENT:
+		_drawEvent(font, view);
+		break;
 	case TOWER_PAGE_LAP:
 		_drawLap(font, view);
+		break;
+	case TOWER_PAGE_WALK:
+		_drawWalk(font, view);
 		break;
 	case TOWER_PAGE_HELP:
 		_drawHelp(font, view);

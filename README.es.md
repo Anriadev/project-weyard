@@ -43,45 +43,61 @@ Elige cualquiera de los dos desde una misma pantalla de inicio, con portada prop
 
 ### Torre de Weyard
 
-Un reto nuevo dentro de La Edad Perdida: 200 pisos de combates, con un recibidor por el que caminar, tienda propia y un grupo que empieza de cero.
+Un modo de juego aparte, con su propio grupo, su propia partida y un recibidor por el que caminar: 200 pisos de combates, tienda, eventos diarios y muchas cosas por reunir.
 
 <table>
   <tr>
     <td width="33%" align="center"><img src="docs/images/tower.png" alt="Recibidor de la torre con los próximos pisos en la pantalla táctil"><br><sub>El recibidor y los próximos pisos</sub></td>
-    <td width="33%" align="center"><img src="docs/images/battle.png" alt="Combate en un piso de la torre"><br><sub>Un combate en el piso 51</sub></td>
-    <td width="33%" align="center"><img src="docs/images/tower-reward.png" alt="Elegir una de tres recompensas"><br><sub>Elige recompensa tras cada jefe</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-battle.png" alt="Combate en un piso de la torre"><br><sub>Un combate pasado el piso 400</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-floors.png" alt="Elegir qué pisos jugar"><br><sub>Vuelve a cualquier tramo</sub></td>
   </tr>
 </table>
 
+- **Se juega desde el primer momento.** No depende de las historias: no necesitas partida en ninguno de los dos juegos, y lo que hagas en la torre no las toca.
 - **200 pisos, y más después.** Hay un jefe cada cinco pisos, con el Dragón Fusión en el 100 y el Dragón Mortal en el 200. A partir de ahí, la torre sigue hasta el piso 999.
 - **Enemigos de los dos juegos**, ajustados a cada piso. Algunos pisos tienen una regla especial: sin Djinn, sin Psinergia, enemigos más rápidos…
-- **Tu aventura está a salvo.** Los ocho personajes empiezan en el nivel 5 con equipo básico, y lo que ganas se queda en la torre. Al salir, tu partida está tal como la dejaste.
+- **Los ocho personajes**, desde el nivel 5 y con equipo básico. Elige una recompensa tras cada jefe.
 - **El avance se guarda cada diez pisos.** Si caes, sigues desde ahí.
-- **Cosas nuevas**: 48 piezas de equipo y objetos, 24 Psinergias y 8 Djinn hechos para la torre, además de los originales.
 
 <table>
   <tr>
-    <td width="33%" align="center"><img src="docs/images/tower-shop.png" alt="Tienda de la torre"><br><sub>Gasta tus fragmentos</sub></td>
-    <td width="33%" align="center"><img src="docs/images/tower-upgrade.png" alt="Mejorar equipo"><br><sub>Mejora tu equipo hasta +5</sub></td>
-    <td width="33%" align="center"><img src="docs/images/tower-daily.png" alt="Página del reto diario"><br><sub>Un reto nuevo cada día</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-shop.png" alt="Tienda de la torre con una espada nueva elegida"><br><sub>Equipo nuevo en la tienda</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-psynergy.png" alt="Psinergias nuevas en la ficha de un personaje"><br><sub>Psinergias nuevas</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-walker.png" alt="Elegir cuál de los ocho personajes camina por el recibidor"><br><sub>Elige quién camina por la torre</sub></td>
   </tr>
 </table>
 
-- **Tienda y mejoras**: los combates dan fragmentos. Úsalos para comprar equipo o reforzar el que tienes.
+Hecho para la torre, además de lo que ya traen los juegos:
+
+- **154 objetos nuevos**: armas de todos los tipos, armaduras, escudos, cascos, brazaletes y anillos, con sus propios iconos. Con ellos llegan **24 golpes especiales nuevos**.
+- **72 Psinergias nuevas**, nueve por personaje. Se aprenden subiendo de nivel, del 6 al 89.
+- **24 Djinn nuevos**, para un total de 80.
+- **Invocaciones por ganar**: empiezas con las cuatro básicas y los jefes guardan las otras 25.
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="docs/images/tower-wheel.png" alt="Ruleta diaria con sus premios y probabilidades"><br><sub>Una tirada gratis al día</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-daily.png" alt="Página del reto diario"><br><sub>Un reto nuevo cada día</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-upgrade.png" alt="Mejorar un arma"><br><sub>Mejora tu equipo hasta +5</sub></td>
+  </tr>
+</table>
+
+- **Ruleta diaria**: una tirada gratis al día. Las probabilidades están a la vista y los premios cambian cada semana.
 - **Reto diario**: un combate especial al día, que paga más por cada día seguido y da un premio cada siete.
+- **Eventos al azar**: tras un combate puede aparecer un Djinn salvaje, un jefe errante o una banda de ladrones. Si ya tienes el premio, recibes fragmentos.
+- **Tienda y mejoras**: los combates dan fragmentos. Úsalos para comprar equipo o reforzar el que tienes.
 - **Modo difícil**: enemigos más duros, el doble de fragmentos y una medalla por jefe.
 
 <table>
   <tr>
-    <td width="33%" align="center"><img src="docs/images/tower-journal.png" alt="Diario de la torre"><br><sub>El diario de la torre</sub></td>
-    <td width="33%" align="center"><img src="docs/images/tower-bosses.png" alt="Jefes vencidos con tiempos y medallas"><br><sub>Mejores tiempos y medallas</sub></td>
-    <td width="33%" align="center"><img src="docs/images/tower-collection.png" alt="Colección de armas"><br><sub>423 piezas por reunir</sub></td>
+    <td width="50%" align="center"><img src="docs/images/tower-journal.png" alt="Diario de la torre"><br><sub>El diario de la torre</sub></td>
+    <td width="50%" align="center"><img src="docs/images/tower-collection.png" alt="Colección con lo reunido de cada tipo"><br><sub>577 piezas por reunir</sub></td>
   </tr>
 </table>
 
 - **Diario**: bestiario, jefes con tus mejores tiempos, 24 logros y una colección que dice dónde sale cada pieza.
 
-Necesitas La Edad Perdida, en español o en inglés. Elige **Torre de Weyard** en la pantalla de inicio: se abre en cuanto se carga tu partida y puedes caminar.
+Necesitas la ROM de La Edad Perdida, en español o en inglés. Elige **Torre de Weyard** en la pantalla de inicio.
 
 ### Mapa
 
@@ -235,8 +251,9 @@ Los dibujos, el modelo del cartel y la música se generan con los scripts de `to
 | `mgba/` | Código de mGBA, a partir del commit [`568c431e`](https://github.com/mgba-emu/mgba/commit/568c431e0dbd32c1a1ef24230a423d6414178195), con nuestros cambios. No incluye su batería de pruebas `cinema`. |
 | `mgba/src/platform/3ds/gs-*` | El panel, la pantalla de inicio, la portada y la Torre de Weyard (`gs-tower*`, `gs-gear.c`). |
 | `mgba/src/gba/gs-mixer.c` | Acelera la mezcla de sonido de los juegos. |
+| `mgba/perfil/` | Medidas que usa el compilador para que el emulador vaya más rápido. |
 | `tools/portada/` | Generadores del icono, el cartel, la música y la portada. |
-| `tools/torre/` | Pisos, equipo y guiones de la torre. |
+| `tools/torre/` | Pisos, equipo, iconos, Psinergias y guiones de la torre. |
 | `docs/RAM_MAP.md` | Notas sobre la memoria de los dos juegos. |
 
 ## Estado del proyecto

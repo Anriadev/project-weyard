@@ -56,7 +56,8 @@ static const char* const words[][2] = {
 	/* Avisos */
 	{ "Loading...", "Cargando..." },
 	{ "Load failed!", "No se pudo abrir" },
-	{ "Leave the tower first", "Sal antes de la torre" },
+	{ "The tower saves by itself", "La torre se guarda sola" },
+	{ "No cheats in the tower", "En la torre no hay trucos" },
 	{ "Reading folder...", "Leyendo la carpeta..." },
 	{ "Reset the game?", "¿Reiniciar el juego?" },
 	{ "Load this state?", "¿Cargar este estado?" },
@@ -245,7 +246,7 @@ static void _drawMenu(struct GUIParams* params, const struct GUIMenu* menu, cons
 		hint = _tail(font, menu->subtitle, 320 - BACK_W - 22);
 	}
 	gsUiNote(font, FOOT_Y, 320 - BACK_W, COL_LABEL, hint);
-	gsUiButton(font, 320 - BACK_W, FOOT_Y, BACK_W, FOOT_H, BTN_ON, "Volver");
+	gsUiBack(font, 320 - BACK_W, FOOT_Y, BACK_W, FOOT_H);
 }
 
 static int _buttonX(int button, int buttons) {

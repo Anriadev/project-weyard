@@ -10,8 +10,81 @@
 
 #define GBA_REG_TMCNT_LO(X) (GBA_REG_TM0CNT_LO + ((X) << 2))
 
+static void _catchUp(struct GBA* gba, int timerId, int32_t limit) {
+	struct GBATimer* timer = &gba->timers[timerId];
+	struct GBAAudio* audio = &gba->audio;
+	bool a = (audio->chALeft || audio->chARight) && audio->chATimer == timerId;
+	bool b = (audio->chBLeft || audio->chBRight) && audio->chBTimer == timerId;
+	while (timer->quietLeft && timer->quietNext - limit < 0) {
+		if (a) {
+			GBAAudioPlayFIFO(audio, &audio->chA, timer->quietNext);
+		}
+		if (b) {
+			GBAAudioPlayFIFO(audio, &audio->chB, timer->quietNext);
+		}
+		timer->lastEvent = timer->quietNext;
+		timer->quietNext += timer->quietPeriod;
+		--timer->quietLeft;
+	}
+}
+
+void GBATimerCatchUp(struct GBA* gba, int32_t limit) {
+	if (gba->timers[0].quietLeft) {
+		_catchUp(gba, 0, limit);
+	}
+	if (gba->timers[1].quietLeft) {
+		_catchUp(gba, 1, limit);
+	}
+}
+
+void GBATimerSync(struct GBA* gba) {
+	int i;
+	for (i = 0; i < 2; ++i) {
+		struct GBATimer* timer = &gba->timers[i];
+		if (!timer->quietLeft) {
+			continue;
+		}
+		_catchUp(gba, i, mTimingCurrentTime(&gba->timing));
+		if (timer->quietLeft) {
+			timer->quietLeft = 0;
+			mTimingDeschedule(&gba->timing, &timer->event);
+			mTimingScheduleAbsolute(&gba->timing, &timer->event, timer->quietNext);
+		}
+	}
+}
+
+// Cuantos desbordamientos seguidos no pediran datos ni avisaran a nadie
+static void _skipQuiet(struct GBA* gba, int timerId) {
+	struct GBATimer* timer = &gba->timers[timerId];
+	struct GBAAudio* audio = &gba->audio;
+	if (!GBATimerFlagsIsEnable(timer->flags) || GBATimerFlagsIsCountUp(timer->flags) || GBATimerFlagsIsDoIrq(timer->flags) || GBATimerFlagsIsCountUp(gba->timers[timerId + 1].flags)) {
+		return;
+	}
+	int quiet = INT_MAX;
+	if ((audio->chALeft || audio->chARight) && audio->chATimer == timerId) {
+		quiet = GBAAudioQuietFIFO(&audio->chA);
+	}
+	if ((audio->chBLeft || audio->chBRight) && audio->chBTimer == timerId) {
+		int other = GBAAudioQuietFIFO(&audio->chB);
+		if (other < quiet) {
+			quiet = other;
+		}
+	}
+	if (quiet <= 0 || quiet == INT_MAX) {
+		return;
+	}
+	timer->quietLeft = quiet;
+	timer->quietNext = timer->event.when;
+	timer->quietPeriod = (0x10000 - timer->reload) << GBATimerFlagsGetPrescaleBits(timer->flags);
+	mTimingDeschedule(&gba->timing, &timer->event);
+	mTimingScheduleAbsolute(&gba->timing, &timer->event, timer->quietNext + quiet * timer->quietPeriod);
+}
+
 static void GBATimerUpdate(struct GBA* gba, int timerId, uint32_t cyclesLate) {
 	struct GBATimer* timer = &gba->timers[timerId];
+	if (timer->quietLeft) {
+		_catchUp(gba, timerId, timer->event.when);
+	}
 	if (GBATimerFlagsIsCountUp(timer->flags)) {
 		gba->memory.io[GBA_REG_TMCNT_LO(timerId) >> 1] = timer->reload;
 	} else {
@@ -30,6 +103,7 @@ static void GBATimerUpdate(struct GBA* gba, int timerId, uint32_t cyclesLate) {
 		if ((gba->audio.chBLeft || gba->audio.chBRight) && gba->audio.chBTimer == timerId) {
 			GBAAudioSampleFIFO(&gba->audio, 1, cyclesLate);
 		}
+		_skipQuiet(gba, timerId);
 	}
 
 	if (timerId < 3) {
@@ -114,11 +188,13 @@ void GBATimerUpdateRegister(struct GBA* gba, int timer, int32_t cyclesLate) {
 }
 
 void GBATimerWriteTMCNT_LO(struct GBA* gba, int timer, uint16_t reload) {
+	GBATimerSync(gba);
 	gba->timers[timer].reload = reload;
 }
 
 void GBATimerWriteTMCNT_HI(struct GBA* gba, int timer, uint16_t control) {
 	struct GBATimer* currentTimer = &gba->timers[timer];
+	GBATimerSync(gba);
 	GBATimerUpdateRegister(gba, timer, 0);
 
 	const unsigned prescaleTable[4] = { 0, 6, 8, 10 };

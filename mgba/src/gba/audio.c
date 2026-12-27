@@ -194,6 +194,7 @@ void GBAAudioWriteSOUNDCNT_LO(struct GBAAudio* audio, uint16_t value) {
 }
 
 void GBAAudioWriteSOUNDCNT_HI(struct GBAAudio* audio, uint16_t value) {
+	GBATimerSync(audio->p);
 	audio->volume = GBARegisterSOUNDCNT_HIGetVolume(value);
 	audio->volumeChA = GBARegisterSOUNDCNT_HIGetVolumeChA(value);
 	audio->volumeChB = GBARegisterSOUNDCNT_HIGetVolumeChB(value);
@@ -214,6 +215,7 @@ void GBAAudioWriteSOUNDCNT_HI(struct GBAAudio* audio, uint16_t value) {
 }
 
 void GBAAudioWriteSOUNDCNT_X(struct GBAAudio* audio, uint16_t value) {
+	GBATimerSync(audio->p);
 	GBAAudioSample(audio, mTimingCurrentTime(&audio->p->timing));
 	audio->enable = GBAudioEnableGetEnable(value);
 	GBAudioWriteNR52(&audio->psg, value);
@@ -289,12 +291,58 @@ uint32_t GBAAudioWriteFIFO(struct GBAAudio* audio, int address, uint32_t value) 
 		mLOG(GBA_AUDIO, ERROR, "Bad FIFO write to address 0x%03x", address);
 		return value;
 	}
+	GBATimerCatchUp(audio->p, mTimingCurrentTime(&audio->p->timing));
 	channel->fifo[channel->fifoWrite] = value;
 	++channel->fifoWrite;
 	if (channel->fifoWrite == GBA_AUDIO_FIFO_SIZE) {
 		channel->fifoWrite = 0;
 	}
 	return channel->fifo[channel->fifoWrite];
+}
+
+static inline int _fifoSize(const struct GBAAudioFIFO* channel) {
+	int size = channel->fifoWrite - channel->fifoRead;
+	return size < 0 ? size + GBA_AUDIO_FIFO_SIZE : size;
+}
+
+static inline void _playFIFO(struct GBAAudio* audio, struct GBAAudioFIFO* channel, int fifoSize, int32_t when) {
+	if (!channel->internalRemaining && fifoSize) {
+		channel->internalSample = channel->fifo[channel->fifoRead];
+		channel->internalRemaining = 4;
+		++channel->fifoRead;
+		if (channel->fifoRead == GBA_AUDIO_FIFO_SIZE) {
+			channel->fifoRead = 0;
+		}
+	}
+	int resolution = GBARegisterSOUNDBIASGetResolution(audio->soundbias);
+	int32_t until = audio->sampleEvent.when - when - 1;
+	int bits = 2 << resolution;
+	until += 1 << (9 - resolution);
+	until >>= 9 - resolution;
+	if (UNLIKELY(bits < until)) {
+		until = bits;
+	}
+	int i;
+	for (i = bits - until; i < bits; ++i) {
+		channel->samples[i] = channel->internalSample;
+	}
+	if (channel->internalRemaining) {
+		channel->internalSample >>= 8;
+		--channel->internalRemaining;
+	}
+}
+
+void GBAAudioPlayFIFO(struct GBAAudio* audio, struct GBAAudioFIFO* channel, int32_t when) {
+	_playFIFO(audio, channel, _fifoSize(channel), when);
+}
+
+int GBAAudioQuietFIFO(const struct GBAAudioFIFO* channel) {
+	int size = _fifoSize(channel);
+	if (size < GBA_AUDIO_FIFO_SIZE - 4) {
+		return 0;
+	}
+	// Baja de cuatro palabras al gastar size - 3, a cuatro muestras cada una; el siguiente aviso ya pide datos
+	return channel->internalRemaining + 1 + 4 * (size - (GBA_AUDIO_FIFO_SIZE - 4));
 }
 
 void GBAAudioSampleFIFO(struct GBAAudio* audio, int fifoId, int32_t cycles) {
@@ -323,29 +371,7 @@ void GBAAudioSampleFIFO(struct GBAAudio* audio, int fifoId, int32_t cycles) {
 			GBADMAUpdate(audio->p);
 		}
 	}
-	if (!channel->internalRemaining && fifoSize) {
-		channel->internalSample = channel->fifo[channel->fifoRead];
-		channel->internalRemaining = 4;
-		++channel->fifoRead;
-		if (channel->fifoRead == GBA_AUDIO_FIFO_SIZE) {
-			channel->fifoRead = 0;
-		}
-	}
-	int32_t until = mTimingUntil(&audio->p->timing, &audio->sampleEvent) - 1;
-	int bits = 2 << GBARegisterSOUNDBIASGetResolution(audio->soundbias);
-	until += 1 << (9 - GBARegisterSOUNDBIASGetResolution(audio->soundbias));
-	until >>= 9 - GBARegisterSOUNDBIASGetResolution(audio->soundbias);
-	if (UNLIKELY(bits < until)) {
-		until = bits;
-	}
-	int i;
-	for (i = bits - until; i < bits; ++i) {
-		channel->samples[i] = channel->internalSample;
-	}
-	if (channel->internalRemaining) {
-		channel->internalSample >>= 8;
-		--channel->internalRemaining;
-	}
+	_playFIFO(audio, channel, fifoSize, mTimingCurrentTime(&audio->p->timing) - cycles);
 }
 
 static int _applyBias(struct GBAAudio* audio, int sample) {
@@ -359,6 +385,7 @@ static int _applyBias(struct GBAAudio* audio, int sample) {
 }
 
 void GBAAudioSample(struct GBAAudio* audio, int32_t timestamp) {
+	GBATimerCatchUp(audio->p, timestamp);
 	timestamp -= audio->lastSample;
 	timestamp -= audio->sampleIndex * audio->sampleInterval; // TODO: This can break if the interval changes between samples
 

@@ -261,22 +261,26 @@ INLINE void _square(struct ARMCore* cpu, const struct Costs* c, uint32_t code, i
 	}
 }
 
-/* GS1: pasa la mezcla a 8 bits y prepara el eco */
-INLINE uint32_t _echo1(uint32_t* sum, uint32_t a, uint32_t b, uint32_t* last) {
-	uint32_t hi = ASR(*sum, 18) + ASR(a, 19);
+/* GS1: pasa la mezcla a 8 bits y prepara el eco. El juego lo reescribe para dos
+ * fuerzas de eco (longer: el eco pesa el doble y la mezcla la mitad) */
+INLINE uint32_t _echo1(uint32_t* sum, uint32_t a, uint32_t b, uint32_t* last, int longer) {
+	int mix = longer ? 19 : 18;
+	int old = longer ? 18 : 19;
+	uint32_t bias = longer ? 72 : 40;
+	uint32_t hi = ASR(*sum, mix) + ASR(a, old);
 	if (hi >> 31) {
-		hi += 40;
+		hi += bias;
 	}
-	uint32_t lo = ASR(ROR32(*sum, 16), 18) + ASR(b, 19);
+	uint32_t lo = ASR(ROR32(*sum, 16), mix) + ASR(b, old);
 	if (lo >> 31) {
-		lo += 40;
+		lo += bias;
 	}
 	*sum = lo + (hi << 16);
 	*last = lo;
 	return hi;
 }
 
-static void _output1(struct ARMCore* cpu, const struct Costs* c, uint32_t code) {
+INLINE void _output1(struct ARMCore* cpu, const struct Costs* c, uint32_t code, int longer) {
 	struct GBA* gba = (struct GBA*) cpu->master;
 	uint32_t* r = (uint32_t*) cpu->gprs;
 	int32_t left = r[9];
@@ -315,16 +319,16 @@ static void _output1(struct ARMCore* cpu, const struct Costs* c, uint32_t code) 
 		*p = right8;
 		r[5] += 4;
 		uint32_t lo;
-		_echo1(&s4, a, b, &lo);
+		_echo1(&s4, a, b, &lo, longer);
 		a = ROR32(a, 16);
 		b = ROR32(b, 16);
-		_echo1(&s2, a, b, &lo);
+		_echo1(&s2, a, b, &lo, longer);
 		a = ROR32(a, 8);
 		b = ROR32(b, 8);
-		_echo1(&s3, a, b, &lo);
+		_echo1(&s3, a, b, &lo, longer);
 		a = ROR32(a, 16);
 		b = ROR32(b, 16);
-		r[6] = _echo1(&s1, a, b, &lo);
+		r[6] = _echo1(&s1, a, b, &lo, longer);
 		r[7] = lo;
 		r[11] = a;
 		r[12] = b;
@@ -340,14 +344,16 @@ static void _output1(struct ARMCore* cpu, const struct Costs* c, uint32_t code) 
 	}
 }
 
-/* GS2: lo mismo, con otra reverberacion */
+/* GS2: lo mismo, con otra reverberacion. Un fotograma si y otro no redondea antes
+ * (round: dos instrucciones mas al principio) */
 INLINE uint32_t _pack2(uint32_t s, uint32_t round) {
 	uint32_t hi = s + ((s & round) >> 9);
 	uint32_t lo = hi - (round >> 9);
 	return (0xFF00FF00 & ROR32(lo, 15)) | ((0xFF00FF00 & ROR32(hi, 15)) >> 8);
 }
 
-static void _output2(struct ARMCore* cpu, const struct Costs* c, uint32_t code) {
+INLINE void _output2(struct ARMCore* cpu, const struct Costs* c, uint32_t code, int round) {
+	uint32_t bytes = round ? 184 : 176;
 	struct GBA* gba = (struct GBA*) cpu->master;
 	uint32_t* r = (uint32_t*) cpu->gprs;
 	int32_t left = r[9];
@@ -365,7 +371,7 @@ static void _output2(struct ARMCore* cpu, const struct Costs* c, uint32_t code) 
 		if (!_zone(gba, r[0], 16, true, &src) || !_zone(gba, r5, r3 + 4, true, &dst) || !_zone(gba, r10, 4, true, &echo)) {
 			break;
 		}
-		if (_hitsCode(&src, r[0], 8, code, 176) || _hitsCode(&dst, r5, 4, code, 176) || _hitsCode(&dst, r5 + r3, 4, code, 176)) {
+		if (_hitsCode(&src, r[0], 8, code, bytes) || _hitsCode(&dst, r5, 4, code, bytes) || _hitsCode(&dst, r5 + r3, 4, code, bytes)) {
 			break;
 		}
 		/* El eco se lee tras escribir la salida: si coinciden, que decida el juego */
@@ -375,8 +381,8 @@ static void _output2(struct ARMCore* cpu, const struct Costs* c, uint32_t code) 
 		if (src.region == dst.region) {
 			break;
 		}
-		uint32_t s2 = r[2];
-		uint32_t s4 = r[4];
+		uint32_t s2 = r[2] + (round ? r[14] >> 9 : 0);
+		uint32_t s4 = r[4] + (round ? r[14] >> 9 : 0);
 		if (((s2 ^ (s2 << 1)) | (s4 ^ (s4 << 1))) & r[14]) {
 			break;
 		}
@@ -387,7 +393,7 @@ static void _output2(struct ARMCore* cpu, const struct Costs* c, uint32_t code) 
 		uint32_t d = _s8(&dst, r5 + r3);
 		uint32_t e = _s8(&dst, r5 + r3 + 2);
 		int dstWait16 = gba->memory.waitstatesNonseq16[dst.region];
-		int cost = 41 * c->op + _stm(gba, c, src.region, 2) + _ldm(gba, c, src.region, 2)
+		int cost = (round ? 43 : 41) * c->op + _stm(gba, c, src.region, 2) + _ldm(gba, c, src.region, 2)
 		    + _mulWait(a) + _mulWait(b) + _mulWait(d) + _mulWait(e) + 2 + 4 * c->ns /* multiplicaciones */
 		    + 4 * (2 + dstWait16 + c->ns) /* lecturas de 8 bits */
 		    + 2 * (1 + dstWait16 + c->ns) + 1 + gba->memory.waitstatesNonseq32[dst.region] + c->ns /* escrituras */
@@ -730,27 +736,27 @@ static int _square8Partial(PARTIAL_ARGS) {
 			SET_NZ(D) \
 		}
 
-#define ASRS18(D, S) \
+#define ASRS(D, S, N) \
 	{ \
 		uint32_t t = (S); \
-		f.c = t >> 17 & 1; \
-		D = ASR(t, 18); \
+		f.c = t >> ((N) - 1) & 1; \
+		D = ASR(t, N); \
 		SET_NZ(D) \
 	}
 
 #define ECHO(B, S) \
-	STEP(B) ASRS18(r[6], S) \
-	STEP(B + 1) ADDS(r[6], r[6], ASR(r[11], 19)) \
+	STEP(B) ASRS(r[6], S, mix) \
+	STEP(B + 1) ADDS(r[6], r[6], ASR(r[11], old)) \
 	STEP(B + 2) \
 		if (f.n) { \
-			r[6] += 40; \
+			r[6] += bias; \
 		} \
 	STEP(B + 3) S = ROR32(S, 16); \
-	STEP(B + 4) ASRS18(r[7], S) \
-	STEP(B + 5) ADDS(r[7], r[7], ASR(r[12], 19)) \
+	STEP(B + 4) ASRS(r[7], S, mix) \
+	STEP(B + 5) ADDS(r[7], r[7], ASR(r[12], old)) \
 	STEP(B + 6) \
 		if (f.n) { \
-			r[7] += 40; \
+			r[7] += bias; \
 		} \
 	STEP(B + 7) ADDS(S, r[7], r[6] << 16)
 
@@ -758,7 +764,10 @@ static int _square8Partial(PARTIAL_ARGS) {
 	STEP(B) r[11] = ROR32(r[11], N); \
 	STEP(B + 1) r[12] = ROR32(r[12], N);
 
-static int _output1Partial(PARTIAL_ARGS) {
+INLINE int _output1Partial(PARTIAL_ARGS, int longer) {
+	int mix = longer ? 19 : 18;
+	int old = longer ? 18 : 19;
+	uint32_t bias = longer ? 72 : 40;
 	static const uint8_t regs[] = { 1, 2, 3, 4 };
 	PARTIAL_BEGIN
 	STEP(0) LOADM(0, r[0], regs, 4)
@@ -849,6 +858,104 @@ static int _output2Partial(PARTIAL_ARGS) {
 	PARTIAL_END(43)
 }
 
+static int _output2RoundPartial(PARTIAL_ARGS) {
+	uint32_t* r = (uint32_t*) cpu->gprs;
+	bool again = false;
+	for (; at < 2; ++at) {
+		if (cpu->cycles >= cpu->nextEvent) {
+			return at;
+		}
+		cpu->cycles += costs->op;
+		r[at ? 4 : 2] += r[14] >> 9;
+	}
+	at = _output2Partial(cpu, costs, code, words, at - 2, &again, stop);
+	if (again) {
+		*jumped = true;
+		return at;
+	}
+	return at + 2;
+}
+
+/* GS1: una voz, muestra a muestra. Se usa cuando la onda da la vuelta enseguida */
+static int _shortPartial(PARTIAL_ARGS) {
+	struct GBA* gba = (struct GBA*) cpu->master;
+	uint32_t* r = (uint32_t*) cpu->gprs;
+	struct Flags f = { cpu->cpsr.n, cpu->cpsr.z, cpu->cpsr.c, cpu->cpsr.v };
+	struct Zone m;
+	int cy = cpu->cycles;
+	int limit = cpu->nextEvent;
+	int op = costs->op;
+	int ns = costs->ns;
+	uint32_t bytes = words * 4;
+	uint32_t start = cpu->irqh.loopStart;
+	(void) jumped;
+again:
+	switch (at) {
+	STEP(0) MUL(r[9], r[7], r[12])
+	STEP(1) r[9] = ASR(r[9], 22);
+	STEP(2) ADDS(r[9], r[9], r[6] << 1)
+	STEP(3)
+		if (!f.z) {
+			LOADW(3, r[0], r[5] - (r[8] << 2))
+		}
+	STEP(4)
+		if (!f.z) {
+			MLA(r[0], r[11], r[9], r[0])
+		}
+	STEP(5)
+		if (!f.z) {
+			STOREW(5, r[0], r[5] - (r[8] << 2), )
+		}
+	STEP(6) r[7] += r[4];
+	STEP(7)
+		f.c = r[7] >> 22 & 1;
+		r[9] = r[7] >> 23;
+		SET_NZ(r[9])
+	STEP(8)
+		if (f.z) {
+			cy += costs->branch - op;
+			at = 17;
+			gba->lastJump = start + 17 * WORD_SIZE_ARM;
+			gba->memory.lastPrefetchedPc = 0;
+			goto again;
+		}
+	STEP(9) SUBS(r[2], r[2], r[7] >> 23)
+	STEP(10)
+		if (!GT)
+			GIVE_UP(10)
+	STEP(11) SUBS(r[9], r[9], 1)
+	STEP(12)
+		if (f.z) {
+			r[6] += r[12];
+		}
+	STEP(13)
+		if (!f.z) {
+			LOADB(13, r[6], r[3] + r[9], r[3] = a)
+		}
+	STEP(14) LOADB(14, r[12], r[3] + 1, r[3] = a)
+	STEP(15) r[12] -= r[6];
+	STEP(16) r[7] &= ~0x3F800000u;
+	STEP(17) SUBS(r[8], r[8], 1)
+	STEP(18)
+		if (GT) {
+			cy += costs->branch - op;
+			at = 0;
+			gba->lastJump = start;
+			gba->memory.lastPrefetchedPc = 0;
+			goto again;
+		}
+		at = words;
+		*stop = true;
+	}
+out:
+	cpu->cycles = cy;
+	cpu->cpsr.n = f.n;
+	cpu->cpsr.z = f.z;
+	cpu->cpsr.c = f.c;
+	cpu->cpsr.v = f.v;
+	return at;
+}
+
 /* Raiz cuadrada entera: la usan los dos juegos para distancias y mapas */
 static int _rootPartial(PARTIAL_ARGS) {
 	(void) code;
@@ -918,7 +1025,7 @@ void GBAGoldenSunLoop(struct ARMCore* cpu, int words) {
 	uint32_t start;
 	int at = 0;
 	if (words) {
-		if (words != 78 && words != 40 && words != 44 && words != 65 && words != 20 && words != 36 && words != 10) {
+		if (words != 78 && words != 40 && words != 44 && words != 65 && words != 20 && words != 36 && words != 10 && words != 46 && words != 19) {
 			return;
 		}
 		start = cpu->gprs[ARM_PC] - WORD_SIZE_ARM;
@@ -968,10 +1075,20 @@ void GBAGoldenSunLoop(struct ARMCore* cpu, int words) {
 		WHOLE_OR_PARTIAL(_mix(cpu, &c, code, 8, 2), _mix8Partial(ARGS, 2))
 		break;
 	case 0x4BE7A4CC:
-		WHOLE_OR_PARTIAL(_output1(cpu, &c, code), _output1Partial(ARGS))
+		WHOLE_OR_PARTIAL(_output1(cpu, &c, code, 0), _output1Partial(ARGS, 0))
+		break;
+	case 0x093C23BC:
+		WHOLE_OR_PARTIAL(_output1(cpu, &c, code, 1), _output1Partial(ARGS, 1))
 		break;
 	case 0xAEE86FE6:
-		WHOLE_OR_PARTIAL(_output2(cpu, &c, code), _output2Partial(ARGS))
+		WHOLE_OR_PARTIAL(_output2(cpu, &c, code, 0), _output2Partial(ARGS))
+		break;
+	case 0x31AF9974:
+		WHOLE_OR_PARTIAL(_output2(cpu, &c, code, 1), _output2RoundPartial(ARGS))
+		break;
+	case 0x3745A644:
+		cpu->irqh.loopStart = start;
+		WHOLE_OR_PARTIAL(, _shortPartial(ARGS))
 		break;
 	case 0x508524AC:
 		WHOLE_OR_PARTIAL(_square(cpu, &c, code, 4), _square4Partial(ARGS))

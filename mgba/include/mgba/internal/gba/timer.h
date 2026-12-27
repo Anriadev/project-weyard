@@ -24,10 +24,19 @@ struct GBATimer {
 	int32_t lastEvent;
 	struct mTimingEvent event;
 	GBATimerFlags flags;
+
+	// Desbordamientos que solo hacen avanzar el sonido: se aplican juntos cuando hacen falta
+	int quietLeft;
+	int32_t quietNext;
+	int32_t quietPeriod;
 };
 
 void GBATimerInit(struct GBA* gba);
 void GBATimerUpdateRegister(struct GBA* gba, int timer, int32_t cyclesLate);
+// Aplica los desbordamientos pendientes anteriores a `limit`
+void GBATimerCatchUp(struct GBA* gba, int32_t limit);
+// Lo mismo hasta ahora, y vuelve a programar el siguiente uno a uno
+void GBATimerSync(struct GBA* gba);
 void GBATimerWriteTMCNT_LO(struct GBA* gba, int timer, uint16_t value);
 void GBATimerWriteTMCNT_HI(struct GBA* gba, int timer, uint16_t value);
 

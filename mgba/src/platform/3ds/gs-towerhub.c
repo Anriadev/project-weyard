@@ -152,7 +152,7 @@ static const char* const more[2][MORE] = {
 		"These foes only fear<3>the power of Mars.<2>",
 		"These foes only fear<3>the power of Jupiter.<2>",
 		"You have now won<3><16> days in a row!<2>",
-		"You won today's<3>challenge! Come back<3>tomorrow for another.<2>",
+		"You won the<3>challenge!<2>",
 		"You lost the challenge...<3>But you can try again<3>as often as you like!<2>",
 	}, {
 		"¡Tras la reja había<3>un cofre con<3><16> fragmentos!<2>",
@@ -171,7 +171,7 @@ static const char* const more[2][MORE] = {
 		"Estos enemigos solo temen<3>el poder de Marte.<2>",
 		"Estos enemigos solo temen<3>el poder de Júpiter.<2>",
 		"¡Ya son <16> días seguidos<3>superando el reto!<2>",
-		"¡Has superado el reto<3>de hoy! Mañana habrá<3>otro distinto.<2>",
+		"¡Has superado<3>el reto!<2>",
 		"Has perdido el reto...<3>¡Pero puedes repetirlo<3>las veces que quieras!<2>",
 	},
 };
@@ -204,6 +204,29 @@ static struct {
 	uint8_t ours[8];
 } banks[BANKS];
 static bool opened = false;
+
+/* Al entrar en una sala, quien camina se pone en la pose 9. El juego solo la hizo para Isaac, Felix y Jenna:
+ * Garet e Ivan la tienen vacia, Mia pide un dibujo que no existe y lo cuelga, Sheba esta tumbada y Piers
+ * asiente sin parar. Aqui se les pone la 1, de pie y parpadeando. Igual en los dos idiomas. */
+#define POSE_IDLE 1
+#define POSE_ENTER 9
+static const struct {
+	uint32_t table;
+	uint32_t enter; /* la suya */
+} poses[] = {
+	{ 0x303894, 0x08311F92 }, /* Garet */
+	{ 0x303910, 0x0831205C }, /* Ivan */
+	{ 0x303994, 0x083120F8 }, /* Mia */
+	{ 0x303B58, 0x083124B2 }, /* Sheba */
+	{ 0x303BD4, 0x0831255A }, /* Piers */
+};
+#define POSES (int) (sizeof(poses) / sizeof(*poses))
+
+/* La recepcionista usa los dibujos del que va delante en la lista, si esta: solo pasa si camina Piers,
+ * y saldrian los dos iguales. Es el «movs r3, #1» con el que se mira si lo pide. */
+static const uint32_t sharing[2] = { 0x0CA82A, 0x0D382A };
+#define THUMB_SHARE 0x2301
+#define THUMB_ALONE 0x2300
 
 static uint16_t _u16(const uint8_t* p) {
 	return p[0] | (p[1] << 8);
@@ -313,6 +336,16 @@ void gsHubOpen(bool open) {
 	opened = open;
 	for (i = 0; i < BANKS; ++i) {
 		memcpy(&cart[banks[i].at], open ? banks[i].ours : banks[i].theirs, 8);
+	}
+	for (i = 0; i < POSES; ++i) {
+		uint8_t* enter = &cart[poses[i].table + POSE_ENTER * 4];
+		uint32_t idle = _u32(&cart[poses[i].table + POSE_IDLE * 4]);
+		if (_u32(enter) == (open ? poses[i].enter : idle)) {
+			_put32(enter, open ? idle : poses[i].enter);
+		}
+	}
+	if (_u16(&cart[sharing[region]]) == (open ? THUMB_SHARE : THUMB_ALONE)) {
+		_put16(&cart[sharing[region]], open ? THUMB_ALONE : THUMB_SHARE);
 	}
 	/* Los billetes de juego que regala el tendero aqui no sirven */
 	_put16(&cart[0x108000 + moved[region][SHOP] + shopTicket[region]], open ? THUMB_RETURN : THUMB_PUSH);

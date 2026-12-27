@@ -13,6 +13,7 @@
 #define GS_SUMMONS_MAX 29
 
 struct GsSummon {
+	uint8_t id; /* su bit entre las aprendidas */
 	uint16_t spell; /* su numero entre las Psinergias, para el nombre */
 	uint8_t cost[4]; /* Djinn en espera de cada elemento */
 	bool owned;

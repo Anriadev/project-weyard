@@ -95,7 +95,6 @@ enum {
 	NOTE_TRANSFER_CONFIRM,
 	NOTE_TRANSFERRED,
 	NOTE_TRANSFER_FAILED,
-	NOTE_TOWER,
 };
 
 static const char* const notes[] = {
@@ -111,7 +110,6 @@ static const char* const notes[] = {
 	[NOTE_TRANSFER_CONFIRM] = "Guarda antes, por si acaso. Toca otra vez",
 	[NOTE_TRANSFERRED] = "Hecho. Guarda la partida en el juego",
 	[NOTE_TRANSFER_FAILED] = "Ahora no se puede. Prueba caminando",
-	[NOTE_TOWER] = "Sal antes de la torre",
 };
 
 static bool enabled = false;
@@ -261,9 +259,7 @@ uint16_t gsShortcutsInput(struct mCore* core, uint16_t keys) {
 		_endCast(core);
 		wantCast = 0;
 	}
-	if (asked == SLOTS_SAVE && gsTowerInside()) {
-		_notice(NOTE_TOWER);
-	} else if (asked == SLOTS_SAVE) {
+	if (asked == SLOTS_SAVE) {
 		_notice(gsSlotsSave(core, slot) ? NOTE_SAVED : NOTE_SAVE_FAILED);
 	}
 	if (asked == SLOTS_LOAD) {
@@ -322,7 +318,7 @@ uint16_t gsShortcutsInput(struct mCore* core, uint16_t keys) {
 		}
 	}
 
-	if (fast) {
+	if (gsShortcutsFast()) {
 		/* Fotogramas de mas sin dibujar; el siguiente se dibuja como siempre */
 		struct GBA* gba = core->board;
 		int i;
@@ -343,7 +339,7 @@ int gsShortcutsScreen(int current) {
 }
 
 bool gsShortcutsFast(void) {
-	return fast;
+	return fast || gsTowerBooting();
 }
 
 bool gsShortcutsCasting(void) {
@@ -405,7 +401,7 @@ static void _toggleFavorite(int member, unsigned spell) {
 }
 
 static const char* _favoritesKey(void) {
-	return membersBase == 0x520 ? "gsFavorites2" : "gsFavorites1";
+	return gsTowerOpened() ? "gsFavoritesTower" : membersBase == 0x520 ? "gsFavorites2" : "gsFavorites1";
 }
 
 void gsFavoritesLoad(const struct mCoreConfig* config) {
@@ -722,6 +718,14 @@ static int _quickY(int rows, int i) {
 }
 
 void gsQuickTouch(const struct GsQuickView* view, int x, int y) {
+	if (gsTowerOpened()) {
+		if (y >= 0 && y < STRIP_Y / 2) {
+			fast = !fast;
+		} else if (y >= 0 && y < STRIP_Y) {
+			wantScreen = true;
+		}
+		return;
+	}
 	if (view->slots.mode) {
 		notice = NOTE_NONE;
 		gsSlotsTouch(&view->slots, x, y);
@@ -788,11 +792,14 @@ void gsQuickDraw(struct GUIFont* font, const struct GsQuickView* view) {
 		{ "Pantalla", screens[view->screen], "Ajustar", BTN_ON, CMD_SCREEN },
 		{ "Golden Sun 1", view->transfer == TRANSFER_READY ? found : transfers[view->transfer], view->transferConfirm ? "¿Seguro?" : "Pasar partida", view->transferConfirm ? BTN_LIT : can ? BTN_ON : BTN_OFF, CMD_STATUS },
 	};
-	int count = _quickRows(view);
+	/* En la torre no hay ranuras, ni copias, ni partida que pasar */
+	bool tower = gsTowerOpened();
+	int first = tower ? 2 : 0;
+	int count = tower ? 2 : _quickRows(view);
 	int i;
-	for (i = 0; i < count; ++i) {
-		int y = _quickY(count, i);
-		int h = _quickY(count, i + 1) - y;
+	for (i = first; i < first + count; ++i) {
+		int y = _quickY(count, i - first);
+		int h = _quickY(count, i - first + 1) - y;
 		gsUiWindow(0, y, 320, h);
 		gsUiCommand(rows[i].icon, 14, y + (h - GS_COMMAND_SIDE) / 2, true);
 		gsUiTitle(font, 50, y + h / 2 - 2, GUI_ALIGN_LEFT, COL_TEXT, rows[i].title);
@@ -801,6 +808,10 @@ void gsQuickDraw(struct GUIFont* font, const struct GsQuickView* view) {
 	}
 	if (view->notice) {
 		gsUiNote(font, STRIP_Y, 320, COL_GOLD, notes[view->notice]);
+		return;
+	}
+	if (tower) {
+		gsUiNote(font, STRIP_Y, 320, COL_TEXT, "La torre se guarda sola");
 		return;
 	}
 	gsUiNote(font, STRIP_Y, 320 - BACKUPS_W, view->replaced ? COL_GOLD : COL_TEXT, view->replaced ? "Otra partida: ve a las copias" : "Guarda también en el juego");

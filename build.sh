@@ -42,7 +42,7 @@ if [ -f "$MAKEROM" ]; then
 		"$SRC/src/platform/3ds/cia.rsf.in" > gs3ds.rsf
 	"${DEVKITARM:-/opt/devkitpro/devkitARM}/bin/arm-none-eabi-strip" -o gs3ds-stripped.elf mgba.elf
 	"$MAKEROM" -f cia -o gs3ds.cia -rsf gs3ds.rsf -target t -exefslogo -elf gs3ds-stripped.elf \
-		-icon mgba.smdh -banner banner.bnr -major 1 -minor 0 -micro 0
+		-icon mgba.smdh -banner banner.bnr -major 1 -minor 1 -micro 0
 	cp gs3ds.cia "$OUT/ProjectWeyard.cia"
 	echo "OK -> $OUT/ProjectWeyard.cia"
 fi

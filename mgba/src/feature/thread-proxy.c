@@ -188,6 +188,15 @@ static void _wake(struct mVideoLogger* logger, int y) {
 	}
 }
 
+#ifdef __3DS__
+#include <3ds/svc.h>
+uint64_t mVideoThreadWaited = 0; // lo que el juego ha esperado al dibujo
+#define TICK() svcGetSystemTick()
+#else
+static uint64_t mVideoThreadWaited;
+#define TICK() 0
+#endif
+
 static void _waitFrames(struct mVideoLogger* logger, int pending) {
 	struct mVideoThreadProxy* proxyRenderer = (struct mVideoThreadProxy*) logger;
 	int now;
@@ -200,6 +209,7 @@ static void _waitFrames(struct mVideoLogger* logger, int pending) {
 		_proxyThreadRecover(proxyRenderer);
 		return;
 	}
+	uint64_t since = TICK();
 	MutexLock(&proxyRenderer->mutex);
 	while (true) {
 		ATOMIC_LOAD(now, logger->framesPending);
@@ -214,6 +224,7 @@ static void _waitFrames(struct mVideoLogger* logger, int pending) {
 		ConditionWait(&proxyRenderer->fromThreadCond, &proxyRenderer->mutex);
 	}
 	MutexUnlock(&proxyRenderer->mutex);
+	mVideoThreadWaited += TICK() - since;
 }
 
 static void _frameDone(struct mVideoLogger* logger) {

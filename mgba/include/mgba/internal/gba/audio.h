@@ -278,6 +278,8 @@ void GBAAudioWriteSOUNDBIAS(struct GBAAudio* audio, uint16_t value);
 void GBAAudioWriteWaveRAM(struct GBAAudio* audio, int address, uint32_t value);
 uint32_t GBAAudioReadWaveRAM(struct GBAAudio* audio, int address);
 uint32_t GBAAudioWriteFIFO(struct GBAAudio* audio, int address, uint32_t value);
+void GBAAudioPlayFIFO(struct GBAAudio* audio, struct GBAAudioFIFO* channel, int32_t when);
+int GBAAudioQuietFIFO(const struct GBAAudioFIFO* channel);
 void GBAAudioSampleFIFO(struct GBAAudio* audio, int fifoId, int32_t cycles);
 
 void GBAAudioSample(struct GBAAudio* audio, int32_t timestamp);

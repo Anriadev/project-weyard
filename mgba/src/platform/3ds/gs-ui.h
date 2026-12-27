@@ -27,6 +27,9 @@ enum GsButton {
 	BTN_ON,
 	BTN_OFF, /* ahora no hace nada */
 	BTN_LIT, /* elegido, o esperando que se confirme */
+	BTN_RED, /* luchar, o algo sin vuelta atras */
+	BTN_GREEN, /* comprar, curar, usar */
+	BTN_GOLD, /* un premio espera */
 };
 
 enum GsOrb {
@@ -70,6 +73,15 @@ void gsUiItemDim(unsigned icon, int x, int y, bool bright);
 /* Solo la sombra */
 void gsUiItemShadow(unsigned icon, int x, int y);
 void gsUiSpellShadow(unsigned icon, int x, int y);
+void gsUiCommandBig(enum GsCommand command, int x, int y, bool bright);
+/* Volver a la pagina anterior, con su flecha */
+void gsUiBack(struct GUIFont* font, int x, int y, int w, int h);
+/* Redondel rojo con una admiracion: hay algo que hacer ahi. Centrado en x, y. */
+void gsUiBadge(int x, int y);
+/* Marca verde de hecho, de 8 x 7 */
+void gsUiCheck(int x, int y);
+/* Sala de piedra con marco, para que los enemigos tengan donde estar */
+void gsUiScene(int x, int y, int w, int h);
 /* Boton con un icono del menu a la izquierda del texto */
 void gsUiIconButton(struct GUIFont* font, int x, int y, int w, int h, enum GsButton state, enum GsCommand icon, const char* text);
 void gsUiOrb(int element, enum GsOrb kind, int x, int y);

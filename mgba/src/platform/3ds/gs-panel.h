@@ -15,6 +15,7 @@ bool gsPanelInit(void);
 void gsPanelDeinit(void);
 
 /* Detecta el juego cargado. Devuelve false si no es uno de los compatibles. */
+void gsPanelJumped(void); /* se ha cargado una ranura */
 bool gsPanelLoadGame(struct mCore* core);
 
 /* Lee el tactil y dibuja. La pantalla inferior ya debe ser el destino activo. */

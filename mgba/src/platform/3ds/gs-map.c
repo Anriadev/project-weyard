@@ -18,6 +18,7 @@
 #include "gs-lang.h"
 #include "gs-mapdata.h"
 #include "gs-text.h"
+#include "gs-tower.h"
 #include "gs-ui.h"
 
 #include <stdio.h>
@@ -534,7 +535,7 @@ static void _drawWorld(const u8* ram, struct GUIFont* font) {
 }
 
 static bool _showingWorld(void) {
-	return onWorld || wantWorld;
+	return onWorld || (wantWorld && !gsTowerOpened());
 }
 
 bool gsMapPinIn(int x, int y, int w, int h) {
@@ -569,7 +570,8 @@ static void _lookFrom(struct Look from) {
 void gsMapTouch(int x, int y) {
 	held = false;
 	if (y < HEAD_H && x >= SWITCH_X && x < ZOOM_X) {
-		if (!onWorld) {
+		/* La torre no esta en el mundo */
+		if (!onWorld && !gsTowerOpened()) {
 			wantWorld = !wantWorld;
 			if (!worldSeen) {
 				/* Sin saber donde esta el grupo, el mundo empieza entero */
@@ -687,7 +689,8 @@ void gsMapDraw(struct mCore* core, struct GUIFont* font, int bottom) {
 
 	zoomable = _showingWorld() || (zoneKnown && _fitStep(zone.width, zone.height) > 2 * ONE);
 
-	gsUiWindow(0, 0, onWorld ? ZOOM_X : SWITCH_X, HEAD_H);
+	bool alone = onWorld || gsTowerOpened();
+	gsUiWindow(0, 0, alone ? ZOOM_X : SWITCH_X, HEAD_H);
 	gsUiWindow(0, HEAD_H, 320, bottom - HEAD_H);
 	gsRect(VIEW_X, VIEW_Y, VIEW_W, VIEW_H, COL_BLACK);
 	if (_showingWorld()) {
@@ -704,7 +707,7 @@ void gsMapDraw(struct mCore* core, struct GUIFont* font, int bottom) {
 
 	gsMapPlaceText(_showingWorld() ? PLACE_WORLD : gsMapPlaceName(&m), name, sizeof(name));
 	gsUiTitle(font, 12, 20, GUI_ALIGN_LEFT, COL_TEXT, name);
-	if (!onWorld) {
+	if (!alone) {
 		gsUiButton(font, SWITCH_X, 0, BUTTON_W, HEAD_H, BTN_ON, _showingWorld() ? "Ver zona" : "Ver mundo");
 	}
 	gsUiButton(font, ZOOM_X, 0, BUTTON_W, HEAD_H, zoomable ? BTN_ON : BTN_OFF, wide || !zoomable ? "Acercar" : "Alejar");

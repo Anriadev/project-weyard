@@ -190,7 +190,7 @@ static uint8_t _readLux(struct GBALuminanceSource* lux) {
 static void _tryAutosave(struct mGUIRunner* runner) {
 	int autosave = false;
 	mCoreConfigGetIntValue(&runner->config, "autosave", &autosave);
-	if (!autosave || runner->holdAutosave) {
+	if (!autosave || runner->holdAutosave || runner->alone) {
 		return;
 	}
 
@@ -463,8 +463,13 @@ void mGUIRun(struct mGUIRunner* runner, const char* path) {
 	mCoreLoadForeignConfig(runner->core, &runner->config);
 
 	mLOG(GUI_RUNNER, DEBUG, "Loading save...");
-	mCoreAutoloadSave(runner->core);
-	mCoreAutoloadCheats(runner->core);
+	runner->finish = false;
+	if (runner->alone) {
+		runner->core->loadSave(runner->core, VFileMemChunk(NULL, 0));
+	} else {
+		mCoreAutoloadSave(runner->core);
+		mCoreAutoloadCheats(runner->core);
+	}
 	mCoreAutoloadPatch(runner->core);
 	if (runner->setup) {
 		mLOG(GUI_RUNNER, DEBUG, "Setting up runner...");
@@ -480,7 +485,7 @@ void mGUIRun(struct mGUIRunner* runner, const char* path) {
 
 	int autoload = false;
 	mCoreConfigGetIntValue(&runner->config, "autoload", &autoload);
-	if (autoload) {
+	if (autoload && !runner->alone) {
 		mCoreLoadState(runner->core, 0, SAVESTATE_SCREENSHOT | SAVESTATE_RTC);
 	}
 
@@ -576,6 +581,10 @@ void mGUIRun(struct mGUIRunner* runner, const char* path) {
 				}
 			}
 			uint16_t keys = runner->pollGameInput(runner);
+			if (runner->finish) {
+				running = false;
+				break;
+			}
 			if (runner->prepareForFrame) {
 				runner->prepareForFrame(runner);
 			}
@@ -669,8 +678,8 @@ void mGUIRun(struct mGUIRunner* runner, const char* path) {
 				runner->core->reset(runner->core);
 				break;
 			case RUNNER_SAVE_STATE:
-				if (runner->holdAutosave) {
-					GUIShowMessageBox(&runner->params, GUI_MESSAGE_BOX_OK, 240, "Leave the tower first");
+				if (runner->alone) {
+					GUIShowMessageBox(&runner->params, GUI_MESSAGE_BOX_OK, 240, "The tower saves by itself");
 					break;
 				}
 				// If we are saving state, then the screenshot stored for the state previously should no longer be considered up-to-date.
@@ -679,6 +688,10 @@ void mGUIRun(struct mGUIRunner* runner, const char* path) {
 				mCoreSaveState(runner->core, item->data.v.u >> 16, SAVESTATE_SCREENSHOT | SAVESTATE_SAVEDATA | SAVESTATE_RTC | SAVESTATE_METADATA);
 				break;
 			case RUNNER_LOAD_STATE:
+				if (runner->alone) {
+					GUIShowMessageBox(&runner->params, GUI_MESSAGE_BOX_OK, 240, "The tower saves by itself");
+					break;
+				}
 				mCoreLoadState(runner->core, item->data.v.u >> 16, SAVESTATE_SCREENSHOT | SAVESTATE_RTC);
 				break;
 			case RUNNER_SCREENSHOT:
@@ -688,6 +701,10 @@ void mGUIRun(struct mGUIRunner* runner, const char* path) {
 				mGUIShowConfig(runner, runner->configExtra, runner->nConfigExtra);
 				break;
 			case RUNNER_CHEATS:
+				if (runner->alone) {
+					GUIShowMessageBox(&runner->params, GUI_MESSAGE_BOX_OK, 240, "No cheats in the tower");
+					break;
+				}
 				mGUIShowCheats(runner);
 				break;
 			case RUNNER_CONTINUE:
@@ -740,7 +757,7 @@ void mGUIRun(struct mGUIRunner* runner, const char* path) {
 
 	int autosave = false;
 	mCoreConfigGetIntValue(&runner->config, "autosave", &autosave);
-	if (autosave) {
+	if (autosave && !runner->alone) {
 		mCoreSaveState(runner->core, 0, SAVESTATE_SAVEDATA | SAVESTATE_RTC | SAVESTATE_METADATA);
 	}
 

@@ -6,7 +6,7 @@
 
 # Project Weyard
 
-**Project Weyard** is a homebrew app for the New Nintendo 3DS that brings the two Golden Sun games for Game Boy Advance together in one place and turns the bottom screen into a live, touch-driven companion: map, party, Djinn, items, bestiary, treasure tracker and more. It also adds the [Tower of Weyard](#tower-of-weyard), a 200-floor battle challenge with its own party, shop and rewards.
+**Project Weyard** is a homebrew app for the New Nintendo 3DS that brings the two Golden Sun games for Game Boy Advance together in one place and turns the bottom screen into a live, touch-driven companion: map, party, Djinn, items, bestiary, treasure tracker and more. It also adds the [Tower of Weyard](#tower-of-weyard), a 200-floor challenge with its own save, party, gear and Psynergies.
 
 It is a modified version of the [mGBA](https://mgba.io) emulator. The panel reads the running game's memory, so everything you see is what is happening in your save right now. When you change something, the app asks the game's own routines to do the work, so stats, classes and Psynergy stay correct.
 
@@ -43,45 +43,61 @@ Pick either game from a single start screen with an original animated cover and 
 
 ### Tower of Weyard
 
-A new challenge built inside The Lost Age: 200 floors of battles, with a hall to walk around, its own shop and a party that starts from scratch.
+A separate game mode with its own party, its own save and its own hall to walk around: 200 floors of battles, a shop, daily events and a long list of things to collect.
 
 <table>
   <tr>
     <td width="33%" align="center"><img src="docs/images/tower.png" alt="Tower hall with the next floors on the touch screen"><br><sub>The hall and the floors ahead</sub></td>
-    <td width="33%" align="center"><img src="docs/images/battle.png" alt="Battle on a tower floor"><br><sub>A fight on floor 51</sub></td>
-    <td width="33%" align="center"><img src="docs/images/tower-reward.png" alt="Choosing one of three rewards"><br><sub>Pick a reward after each boss</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-battle.png" alt="Battle on a tower floor"><br><sub>A fight past floor 400</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-floors.png" alt="Choosing which floors to play"><br><sub>Go back to any stretch</sub></td>
   </tr>
 </table>
 
+- **Play it right away.** It does not depend on the stories: you do not need a save in either game, and nothing you do in the tower touches them.
 - **200 floors, and more after that.** There is a boss every five floors, with the Fusion Dragon on floor 100 and the Doom Dragon on floor 200. Past them, the tower goes on up to floor 999.
 - **Enemies from both games**, scaled to each floor. Some floors have a special rule, such as no Djinn, no Psynergy or faster enemies.
-- **Your adventure is safe.** All eight characters start at level 5 with basic gear, and what you earn stays in the tower. When you leave, your own game is exactly as you left it.
+- **All eight characters**, starting at level 5 with basic gear. Pick a reward after each boss.
 - **Progress is saved every ten floors.** If you fall, you go on from there.
-- **New things to find**: 48 pieces of gear and items, 24 Psynergies and 8 Djinn made for the tower, on top of the originals.
 
 <table>
   <tr>
-    <td width="33%" align="center"><img src="docs/images/tower-shop.png" alt="Tower shop"><br><sub>Spend your shards</sub></td>
-    <td width="33%" align="center"><img src="docs/images/tower-upgrade.png" alt="Upgrading gear"><br><sub>Upgrade gear up to +5</sub></td>
-    <td width="33%" align="center"><img src="docs/images/tower-daily.png" alt="Daily challenge page"><br><sub>A new challenge every day</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-shop.png" alt="Tower shop with a new sword selected"><br><sub>New gear in the shop</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-psynergy.png" alt="New Psynergies on a character page"><br><sub>New Psynergies</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-walker.png" alt="Choosing which of the eight characters walks the hall"><br><sub>Choose who walks the hall</sub></td>
   </tr>
 </table>
 
-- **Shop and upgrades**: fights pay in shards. Use them to buy gear or make what you have stronger.
+Made for the tower, on top of what the games already have:
+
+- **154 new items**: weapons of every type, armor, shields, helmets, bracelets and rings, with their own icons. **24 new weapon unleashes** come with them.
+- **72 new Psynergies**, nine for each character. They are learned by leveling up, from level 6 to level 89.
+- **24 new Djinn**, for a total of 80.
+- **Summons to earn**: you start with the four basic ones, and bosses guard the other 25.
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="docs/images/tower-wheel.png" alt="Daily wheel with its prizes and odds"><br><sub>One free spin every day</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-daily.png" alt="Daily challenge page"><br><sub>A new challenge every day</sub></td>
+    <td width="33%" align="center"><img src="docs/images/tower-upgrade.png" alt="Upgrading a weapon"><br><sub>Upgrade gear up to +5</sub></td>
+  </tr>
+</table>
+
+- **Daily wheel**: one free spin a day. The odds are on screen and the prizes change every week.
 - **Daily challenge**: one special fight a day, with better pay for each day in a row and a prize every seven.
+- **Random events**: a wild Djinni, a wandering boss or a band of thieves may show up after a fight. If you already have the prize, you get shards instead.
+- **Shop and upgrades**: fights pay in shards. Use them to buy gear or make what you have stronger.
 - **Hard mode**: tougher enemies, double shards and a medal for each boss.
 
 <table>
   <tr>
-    <td width="33%" align="center"><img src="docs/images/tower-journal.png" alt="Tower journal"><br><sub>The tower journal</sub></td>
-    <td width="33%" align="center"><img src="docs/images/tower-bosses.png" alt="Beaten bosses with times and medals"><br><sub>Best times and medals</sub></td>
-    <td width="33%" align="center"><img src="docs/images/tower-collection.png" alt="Collection of weapons"><br><sub>423 pieces to collect</sub></td>
+    <td width="50%" align="center"><img src="docs/images/tower-journal.png" alt="Tower journal"><br><sub>The tower journal</sub></td>
+    <td width="50%" align="center"><img src="docs/images/tower-collection.png" alt="Collection with the progress of each kind"><br><sub>577 pieces to collect</sub></td>
   </tr>
 </table>
 
 - **Journal**: a bestiary, the bosses with your best times, 24 feats and a collection that tells you where to get each piece.
 
-You need The Lost Age, in English or Spanish. Choose **Tower of Weyard** on the start screen: it opens once your game has loaded and you can walk.
+You need the ROM of The Lost Age, in English or Spanish. Choose **Tower of Weyard** on the start screen.
 
 ### Map
 
@@ -235,8 +251,9 @@ The artwork, banner model and music are generated by the scripts in `tools/porta
 | `mgba/` | mGBA source, based on commit [`568c431e`](https://github.com/mgba-emu/mgba/commit/568c431e0dbd32c1a1ef24230a423d6414178195), with our changes. Its `cinema` test suite is left out. |
 | `mgba/src/platform/3ds/gs-*` | The companion panel, start screen, cover and the Tower of Weyard (`gs-tower*`, `gs-gear.c`). |
 | `mgba/src/gba/gs-mixer.c` | Speeds up the games' audio mixing. |
+| `mgba/perfil/` | Profiling data the compiler uses to make the emulator faster. |
 | `tools/portada/` | Icon, banner, music and cover generators. |
-| `tools/torre/` | Tower floors, gear and hall scripts. |
+| `tools/torre/` | Tower floors, gear, icons, Psynergies and hall scripts. |
 | `docs/RAM_MAP.md` | Notes on the memory layout of both games (in Spanish). |
 
 Comments in the panel's code are in Spanish.

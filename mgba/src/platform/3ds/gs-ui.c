@@ -23,8 +23,13 @@
 
 /* Reparto de la textura */
 #define ICONS_ROW 32
-#define SPELLS_AT 410 /* detras de los 370 objetos del segundo juego y los 40 de la torre */
+#define SPELLS_AT 370 /* detras de los objetos del segundo juego */
 #define ICONS_MAX 672
+/* Los objetos inventados de la torre, en otra textura */
+#define GEAR_SIDE 256
+#define GEAR_ROW 16
+#define GEAR_MAX 256
+#define ICONS_ALL (ICONS_MAX + GEAR_MAX)
 #define COMMANDS_Y 338
 #define SMALL_Y 364
 #define SMALL_H 12
@@ -58,7 +63,9 @@ static C3D_Tex atlas;
 static bool ready = false;
 static bool skinned = false;
 static bool gemKnown = false;
-static u32 iconKnown[(ICONS_MAX + 31) / 32];
+static C3D_Tex gear;
+static bool gearReady = false;
+static u32 iconKnown[(ICONS_ALL + 31) / 32];
 static u8 faceKnown;
 static C3D_Tex enemies;
 static bool enemiesReady = false;
@@ -244,6 +251,10 @@ bool gsUiInit(void) {
 void gsUiDeinit(void) {
 	if (ready) {
 		C3D_TexDelete(&atlas);
+		if (gearReady) {
+			C3D_TexDelete(&gear);
+			gearReady = false;
+		}
 		if (enemiesReady) {
 			C3D_TexDelete(&enemies);
 			enemiesReady = false;
@@ -391,6 +402,40 @@ static void _loadLarge(const u8* rom, int game) {
 	}
 }
 
+static void _putGear(void* context, int x, int y, u16 color) {
+	const struct Corner* corner = context;
+	gsUiTexel(&gear, corner->x + x, corner->y + y, color);
+}
+
+static void _loadGear(const u8* rom, size_t size, int game, int count) {
+	struct Corner corner;
+	int i, x, y;
+	if (count <= 0) {
+		return;
+	}
+	if (!gearReady) {
+		if (!C3D_TexInit(&gear, GEAR_SIDE, GEAR_SIDE, GPU_RGBA5551)) {
+			return;
+		}
+		C3D_TexSetFilter(&gear, GPU_NEAREST, GPU_NEAREST);
+		gearReady = true;
+	}
+	for (y = 0; y < GEAR_SIDE; ++y) {
+		for (x = 0; x < GEAR_SIDE; ++x) {
+			gsUiTexel(&gear, x, y, 0);
+		}
+	}
+	for (i = 0; i < count && i < GEAR_MAX; ++i) {
+		unsigned known = ICONS_MAX + i;
+		corner.x = i % GEAR_ROW * GS_ICON_SIDE;
+		corner.y = i / GEAR_ROW * GS_ICON_SIDE;
+		if (gsSkinItem(rom, size, game, SPELLS_AT + i, _putGear, &corner)) {
+			iconKnown[known >> 5] |= 1u << (known & 31);
+		}
+	}
+	C3D_TexFlush(&gear);
+}
+
 void gsUiLoadGame(int game, const u8* rom, size_t size, bool menus) {
 	static u16 pixels[GS_FACE_SIDE * GS_FACE_SIDE];
 	struct Corner corner;
@@ -431,7 +476,7 @@ void gsUiLoadGame(int game, const u8* rom, size_t size, bool menus) {
 			corner.x = (i % ICONS_ROW) * GS_ICON_SIDE;
 			corner.y = i / ICONS_ROW * GS_ICON_SIDE;
 			bool ok = false;
-			if (i < (unsigned) items) {
+			if (i < (unsigned) items && i < SPELLS_AT) {
 				ok = gsSkinItem(rom, size, game, i, _put, &corner);
 			} else if (i >= SPELLS_AT && i < (unsigned) (SPELLS_AT + spells)) {
 				ok = gsSkinSpell(rom, size, game, i - SPELLS_AT, _put, &corner);
@@ -440,6 +485,7 @@ void gsUiLoadGame(int game, const u8* rom, size_t size, bool menus) {
 				iconKnown[i >> 5] |= 1u << (i & 31);
 			}
 		}
+		_loadGear(rom, size, game, items - SPELLS_AT);
 	}
 	for (i = 0; i < GS_FACE_COUNT; ++i) {
 		if (!gsFaceRead(rom, size, game, i, pixels)) {
@@ -532,6 +578,9 @@ void gsUiPanel(int x, int y, int w, int h, enum GsButton state) {
 		[BTN_ON] = { 0xFF525052, 0xFFFFFAFF, 0xFFA4A1A4, 0xFFEFC34A, 0xFFBD8108, 0xFF6B4900 },
 		[BTN_OFF] = { 0xFF393839, 0xFF9C999C, 0xFF6B696B, 0xFF8C7142, 0xFF735121, 0xFF4A3000 },
 		[BTN_LIT] = { 0xFF004A73, 0xFF7BFFFF, 0xFF00C3F7, 0xFFFFE394, 0xFFE7A629, 0xFF7B5100 },
+		[BTN_RED] = { 0xFF18184A, 0xFFFFFAFF, 0xFFA4A1C4, 0xFF8484FF, 0xFF3131BD, 0xFF101063 },
+		[BTN_GREEN] = { 0xFF184A18, 0xFFFFFAFF, 0xFFA4C4A4, 0xFF84E794, 0xFF318C31, 0xFF104A10 },
+		[BTN_GOLD] = { 0xFF00395A, 0xFFFFFAFF, 0xFF94D6E7, 0xFF84EFFF, 0xFF1894CE, 0xFF08426B },
 	};
 	_frame(x, y, w, h, looks[state].edge, looks[state].bright, looks[state].soft);
 	x += 3;
@@ -577,6 +626,76 @@ void gsUiCommand(enum GsCommand command, int x, int y, bool bright) {
 	}
 }
 
+void gsUiCommandBig(enum GsCommand command, int x, int y, bool bright) {
+	unsigned i;
+	for (i = 0; skinned && ready && i < COMMAND_COUNT; ++i) {
+		if (commands[i] == command) {
+			ctrActivateTexture(&atlas);
+			ctrAddRectEx(bright ? 0xFFFFFFFF : 0xFF9C9C9C, x, y, GS_COMMAND_SIDE * 2, GS_COMMAND_SIDE * 2, COMMAND_U(i), COMMAND_V(i), GS_COMMAND_SIDE, GS_COMMAND_SIDE, 0);
+		}
+	}
+}
+
+void gsUiBadge(int x, int y) {
+	gsRect(x - 4, y - 5, 9, 11, COL_TEXT);
+	gsRect(x - 5, y - 4, 11, 9, COL_TEXT);
+	gsRect(x - 3, y - 4, 7, 9, 0xFF2121D6);
+	gsRect(x - 4, y - 3, 9, 7, 0xFF2121D6);
+	gsRect(x, y - 3, 1, 4, COL_TEXT);
+	gsRect(x, y + 2, 1, 1, COL_TEXT);
+}
+
+void gsUiCheck(int x, int y) {
+	int i;
+	for (i = 0; i < 8; ++i) {
+		int down = i < 3 ? 3 + i : 7 - i;
+		gsRect(x + i - 1, y + down - 1, 3, 4, COL_BLACK);
+	}
+	for (i = 0; i < 8; ++i) {
+		int down = i < 3 ? 3 + i : 7 - i;
+		gsRect(x + i, y + down, 1, 2, COL_GOOD);
+	}
+}
+
+void gsUiScene(int x, int y, int w, int h) {
+	int i, j;
+	_frame(x, y, w, h, 0xFF525052, 0xFFFFFAFF, 0xFFA4A1A4);
+	x += 3;
+	y += 3;
+	w -= 6;
+	h -= 6;
+	int wall = h * 7 / 10;
+	/* La pared, mas clara abajo, con sus ladrillos */
+	for (i = 0; i < wall; i += 8) {
+		int tall = wall - i < 8 ? wall - i : 8;
+		int light = i * 40 / wall;
+		gsRect(x, y + i, w, tall, 0xFF000000 | (66 + light) << 16 | (28 + light * 3 / 4) << 8 | (34 + light * 3 / 4));
+		gsRect(x, y + i + tall - 1, w, 1, 0x50000000);
+		for (j = i & 8 ? 9 : 21; j < w; j += 24) {
+			gsRect(x + j, y + i, 1, tall - 1, 0x50000000);
+			if ((i / 8 * 5 + j / 24 * 3) % 7 < 2) {
+				gsRect(x + j + 1, y + i, j + 24 > w ? w - j - 1 : 23, tall - 1, 0x14FFFFFF);
+			}
+		}
+	}
+	/* El suelo: las juntas se separan al acercarse */
+	gsRect(x, y + wall, w, h - wall, 0xFF7B5A63);
+	gsRect(x, y + wall, w, 1, 0xFFB5949C);
+	gsRect(x, y + wall + 1, w, 3, 0x50000000);
+	for (i = 4, j = 0; wall + i < h; ++j, i += 3 + j * 2) {
+		gsRect(x, y + wall + i, w, 1, 0x40000000);
+		gsRect(x, y + wall + i + 1, w, h - wall - i - 1, 0x0CFFFFFF);
+	}
+}
+
+void gsUiBack(struct GUIFont* font, int x, int y, int w, int h) {
+	const char* text = gsT("Volver");
+	int wide = gsUiWidth(font, text, strlen(text)) + 12;
+	gsUiPanel(x, y, w, h, BTN_ON);
+	gsUiArrow(x + (w - wide) / 2, y + h / 2 - 4, false);
+	gsUiText(font, x + (w - wide) / 2 + 12, y + h / 2 + 5, GUI_ALIGN_LEFT, COL_TEXT, "%s", text);
+}
+
 void gsUiIconButton(struct GUIFont* font, int x, int y, int w, int h, enum GsButton state, enum GsCommand icon, const char* text) {
 	int room = w - GS_COMMAND_SIDE - 16;
 	gsUiPanel(x, y, w, h, state);
@@ -585,7 +704,13 @@ void gsUiIconButton(struct GUIFont* font, int x, int y, int w, int h, enum GsBut
 }
 
 static void _iconIn(unsigned i, int x, int y, int scale, u32 color) {
-	if (ready && i < ICONS_MAX && (iconKnown[i >> 5] & (1u << (i & 31)))) {
+	if (ready && i < ICONS_ALL && (iconKnown[i >> 5] & (1u << (i & 31)))) {
+		if (i >= ICONS_MAX) {
+			i -= ICONS_MAX;
+			ctrActivateTexture(&gear);
+			ctrAddRectEx(color, x, y, GS_ICON_SIDE * scale, GS_ICON_SIDE * scale, i % GEAR_ROW * GS_ICON_SIDE, i / GEAR_ROW * GS_ICON_SIDE, GS_ICON_SIDE, GS_ICON_SIDE, 0);
+			return;
+		}
 		ctrActivateTexture(&atlas);
 		ctrAddRectEx(color, x, y, GS_ICON_SIDE * scale, GS_ICON_SIDE * scale, (i % ICONS_ROW) * GS_ICON_SIDE, i / ICONS_ROW * GS_ICON_SIDE, GS_ICON_SIDE, GS_ICON_SIDE, 0);
 	}
@@ -595,10 +720,13 @@ static void _icon(unsigned i, int x, int y, int scale, bool bright) {
 	_iconIn(i, x, y, scale, bright ? 0xFFFFFFFF : 0xFF8C8C8C);
 }
 
+/* Donde esta el icono de un objeto: los inventados, en su textura */
+static unsigned _item(unsigned icon) {
+	return icon < SPELLS_AT ? icon : icon - SPELLS_AT + ICONS_MAX;
+}
+
 void gsUiItemShadow(unsigned icon, int x, int y) {
-	if (icon < SPELLS_AT) {
-		_iconIn(icon, x, y, 1, 0xFF281800);
-	}
+	_iconIn(_item(icon), x, y, 1, 0xFF281800);
 }
 
 void gsUiSpellShadow(unsigned icon, int x, int y) {
@@ -606,9 +734,7 @@ void gsUiSpellShadow(unsigned icon, int x, int y) {
 }
 
 void gsUiItemDim(unsigned icon, int x, int y, bool bright) {
-	if (icon < SPELLS_AT) {
-		_icon(icon, x, y, 1, bright);
-	}
+	_icon(_item(icon), x, y, 1, bright);
 }
 
 void gsUiItem(unsigned icon, int x, int y) {
@@ -616,9 +742,7 @@ void gsUiItem(unsigned icon, int x, int y) {
 }
 
 void gsUiItemBig(unsigned icon, int x, int y) {
-	if (icon < SPELLS_AT) {
-		_icon(icon, x, y, 2, true);
-	}
+	_icon(_item(icon), x, y, 2, true);
 }
 
 void gsUiSpell(unsigned icon, int x, int y, bool bright) {

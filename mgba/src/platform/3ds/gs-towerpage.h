@@ -13,10 +13,11 @@
 struct GUIFont;
 
 #define GS_TOWER_CELLS 40 /* huecos de una pagina del album */
-#define GS_TOWER_ROWS 5 /* objetos que se ven a la vez */
+#define GS_TOWER_ROWS 10 /* objetos que se ven a la vez en el escaparate */
 
 enum GsTowerPage {
 	TOWER_PAGE_MAIN,
+	TOWER_PAGE_PARTS, /* desde que piso se sube, y el modo dificil */
 	TOWER_PAGE_GEAR, /* la lista de lo que se vende */
 	TOWER_PAGE_FORGE, /* mejorar lo que se lleva puesto */
 	TOWER_PAGE_CHOICE, /* la recompensa de un jefe */
@@ -26,6 +27,9 @@ enum GsTowerPage {
 	TOWER_PAGE_ALBUM, /* las clases, y una de ellas */
 	TOWER_PAGE_SHELF,
 	TOWER_PAGE_DAILY, /* el reto de hoy */
+	TOWER_PAGE_WHEEL, /* la ruleta: una tirada al dia */
+	TOWER_PAGE_EVENT, /* lo que ha aparecido al ganar un piso */
+	TOWER_PAGE_WALK, /* quien camina por la sala */
 	TOWER_PAGE_LAP, /* el tramo recien superado */
 	TOWER_PAGE_HELP, /* que es cada cosa; sale sola la primera vez */
 };
@@ -37,6 +41,7 @@ struct GsTowerPageView {
 	bool sure; /* se ha tocado «Salir» una vez */
 	int doubt; /* se ha tocado otro tramo, o el modo dificil, con este a medias */
 	struct GsTowerView tower;
+	int look; /* piso del camino del que se cuenta que hay */
 	int page; /* de la tienda o de los jefes */
 	int pages;
 	struct {
@@ -44,12 +49,16 @@ struct GsTowerPageView {
 		struct GsGearStats stats;
 	} rows[GS_TOWER_ROWS];
 	int smith; /* de quien es lo que se mejora */
-	struct GsTowerForge forges[GS_TOWER_ROWS];
-	int pick; /* recompensa o pieza tocada una vez */
+	struct GsTowerForge forges[GS_TOWER_FORGES];
+	int pick; /* recompensa, pieza o tramo tocado una vez */
 	struct GsGearStats prize;
 	struct GsTowerDiary diary;
 	int enemies;
 	struct GsTowerDaily daily;
+	struct GsTowerWheel wheel;
+	int spot; /* por donde va la ruleta girando, o -1 */
+	bool fallen; /* acaba de parar: se cuenta lo que ha tocado */
+	struct GsTowerEvent event;
 	int have[ALBUM_MAX];
 	int total[ALBUM_MAX];
 	enum GsTowerAlbum album;

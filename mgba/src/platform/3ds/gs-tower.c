@@ -13,6 +13,7 @@
 
 #include "gs-call.h"
 #include "gs-region.h"
+#include "gs-text.h"
 #include "gs-towerhub.h"
 
 #include <mgba/core/config.h>
@@ -123,6 +124,8 @@
 #define SIDE_OFF_COUNT 0x128
 #define COINS 0x250
 #define SHOP_CREDIT 0x378 /* al gastar mucho, la tienda regala boletos */
+#define LEADER 0x454 /* quien camina */
+#define WALKER 5
 #define MARK 0x3A0 /* bytes que el juego no usa, dentro de lo que guarda */
 #define STATE 0x420
 #define STATE_ENTRANCE 0x02
@@ -134,6 +137,16 @@
 #define BOARD 0x510 /* lo que marca el tablero de encima de la reja */
 #define SCENE_FIRST 2 /* antes, el titulo y elegir nombre */
 #define HUB_CUE 1
+/* START y A aceptan el nombre; las B contestan que no a traer datos del primer juego, y salen de alli */
+#define BOOT_FIRST 120
+#define BOOT_STEP 20
+#define BOOT_PRESS 4
+#define BOOT_KEYS 5
+#define BOOT_AGAIN 1200 /* si para entonces no ha llegado, otra vez desde el principio y a otro ritmo */
+#define BOOT_TRIES 4
+#define KEY_BIT_A 1
+#define KEY_BIT_B 2
+#define KEY_BIT_START 8
 #define STATE_RESULT 0x76
 #define NO_ESCAPE 2
 #define RESULT_LOST -1
@@ -260,6 +273,8 @@ static uint32_t elementRows;
 static uint32_t summonTable;
 
 #define ENEMY_ROWS 384
+#define GS_TOWER_SUMMONS 29
+#define GS_TOWER_BASICS 4 /* las que se saben desde el principio */
 #define ITEM_BITS 512
 #define RARE_ITEMS 3 /* lo que trae el mercader hasta el piso 200 */
 enum { DEED_FAST = 1, DEED_WHOLE = 2 };
@@ -300,9 +315,29 @@ static struct Kept {
 	uint8_t later[64 - GS_TOWER_PARTS * 2 - 12 - 1 - GS_TOWER_BOSSES / 8];
 	/* Desde aqui, lo que no tenia la segunda */
 	uint8_t forged[ITEM_BITS / 2]; /* medio byte por objeto: sus mejoras */
+	/* Desde aqui, lo que no tenia la tercera */
+	uint32_t luck; /* distinta en cada torre */
+	uint16_t wheel[GS_TOWER_WHEEL]; /* los premios de esta semana */
+	uint16_t week; /* desde 1970, y el piso que valia al empezar */
+	uint16_t weekHeight;
+	uint16_t spun; /* dia de la ultima tirada */
+	uint16_t spins;
+	uint16_t events; /* los aparecidos, y los ganados */
+	uint16_t eventsWon;
+	uint16_t eventLike; /* piso del que salen sus enemigos, y al que equivale */
+	uint16_t eventHeight;
+	uint8_t event;
+	uint8_t eventDjinni;
+	uint8_t dry; /* pisos ganados sin que aparezca nada */
+	uint8_t last;
+	uint32_t known; /* las invocaciones aprendidas: en la RAM el juego rehace las dieciseis primeras en cada combate */
+	uint8_t walker; /* quien camina por la sala, mas uno; 0: el de siempre */
+	uint8_t rest[19];
 } kept;
 #define KEPT_FIRST offsetof(struct Kept, wins)
 #define KEPT_SECOND offsetof(struct Kept, forged)
+#define KEPT_THIRD offsetof(struct Kept, luck)
+_Static_assert(KEPT_THIRD == 3532 && sizeof(struct Kept) == KEPT_THIRD + 64, "los archivos de antes dejarian de valer");
 _Static_assert(KEPT_SECOND == 3276, "los archivos de antes dejarian de valer");
 _Static_assert(offsetof(struct Kept, laps) == offsetof(struct Kept, found) + ITEM_BITS / 8, "los archivos de antes dejarian de valer");
 static bool begun = false; /* hay grupo en kept */
@@ -311,11 +346,16 @@ static char file[256] = "";
 static int bestSaved = -1;
 
 static enum GsTowerState state = TOWER_NONE;
-static enum { ASK_NOTHING, ASK_ENTER, ASK_LEAVE } ask = ASK_NOTHING;
-static bool soon = false; /* entrar en cuanto la partida este abierta */
+static bool ask = false; /* salir */
+static bool alone = false; /* se ha abierto la torre, y no el juego */
+static bool left = false; /* ya se ha salido */
 static bool playing; /* hay una partida abierta */
+/* La torre empieza una partida ella sola, que no se guarda nunca, y entra desde ahi */
+static bool booting;
+static int bootFrames;
+static int bootTries;
 static int patience;
-static void* entrance = NULL; /* la partida, como estaba al entrar */
+static bool inside = false;
 static int start; /* pisos que se dan por superados al empezar o al perder */
 static int climbed; /* los superados ahora */
 static bool fighting; /* el combate pedido ya ha empezado */
@@ -446,6 +486,11 @@ static uint8_t lateForces[GS_TOWER_BOSSES] = {
 
 #define DAILY 2000 /* hace de numero de piso */
 #define DAILY_FORCE 1.1f
+#define WILD_FORCE 0.9f
+#define WILD_GROWS 0.0022f /* por piso */
+#define ROAMING_FORCE 1.2f /* el jefe errante pega mas que en su piso, y aguanta mas */
+#define ROAMING_HP 1.25f
+#define WILD_HP 0.6f
 #define DAILY_NEAR 40 /* sus enemigos salen de entre los ultimos pisos superados */
 #define DAILY_PAY 5
 #define DAY_SECONDS 86400
@@ -453,8 +498,32 @@ static uint8_t lateForces[GS_TOWER_BOSSES] = {
 #define GS_NOW time(NULL) /* la consola la da ya en hora local */
 #endif
 static bool dare; /* lo han pedido */
+static bool rise; /* luchar en el piso que toca */
+static bool cure;
+static int buy; /* objeto que se quiere comprar */
+static int restless; /* fotogramas que lleva abierto un menu o un dialogo */
+#define RESTLESS 12
+static bool wounded; /* alguien necesita curarse */
 static int smith; /* objeto que se ha pedido mejorar */
-static bool daring; /* el combate en curso es ese */
+static bool daring; /* el combate en curso es ese, o el de un evento */
+static int trial; /* cual de los dos */
+
+/* --- Los eventos --- */
+
+#define EVENT 2001 /* tambien hace de numero de piso */
+#define EVENT_CHANCE 35 /* por ciento, en cada piso ganado que no sea de un jefe */
+#define EVENT_DRY 4 /* con tantos seguidos sin nada, el siguiente es seguro */
+#define EVENT_NEAR 60
+#define FARMED 20 /* tan por debajo del record, los Djinn casi siempre se repiten */
+#define DJINN_ALL 80
+static bool fight; /* lo han pedido */
+static bool spin;
+static int walk; /* a quien se ha elegido para caminar, mas uno */
+static bool medalled; /* un jefe vencido por primera vez en el modo dificil: guarda un Djinni */
+static bool freshFloor; /* el ultimo piso ganado lo ha sido por primera vez */
+static int hit = -1; /* la ultima tirada */
+static bool hitAgain;
+static int hitWon;
 static uint16_t wounds[MEMBERS][2]; /* los PV y PP de antes: no cuesta nada intentarlo */
 
 static int _day(void) {
@@ -494,12 +563,15 @@ static enum GsTowerRule _dailyRule(void) {
 
 /* Lo dificil que es: el del reto, como el ultimo piso superado cuando salio */
 static int _height(int floor) {
-	return floor == DAILY ? kept.height : floor;
+	return floor == DAILY ? kept.height : floor == EVENT ? kept.eventHeight : floor;
 }
 
 static bool _isBoss(int floor) {
 	if (floor == DAILY) {
 		return _dailyBoss();
+	}
+	if (floor == EVENT) {
+		return kept.event != EVENT_THIEVES;
 	}
 	return floor % 5 == 0 || floor == GS_TOWER_LAST;
 }
@@ -513,6 +585,9 @@ static int _like(int floor) {
 	int i;
 	if (floor == DAILY) {
 		return _dailyLike();
+	}
+	if (floor == EVENT) {
+		return kept.eventLike;
 	}
 	if (floor == GS_TOWER_LAST) {
 		return GS_TOWER_FLOORS; /* el dragon espera arriba del todo */
@@ -532,6 +607,13 @@ static int _like(int floor) {
 }
 
 static const struct Floor* _floor(int floor) {
+	/* Los Djinn del juego, uno por elemento */
+	static const struct Floor wild[ELEMENTS] = {
+		{ { 1 }, { 1 }, -1, -1, 0 }, { { 15 }, { 1 }, -1, -1, 0 }, { { 30 }, { 1 }, -1, -1, 0 }, { { 44 }, { 1 }, -1, -1, 0 },
+	};
+	if (floor == EVENT && kept.event == EVENT_DJINNI) {
+		return &wild[kept.eventDjinni / DJINN_EACH % ELEMENTS];
+	}
 	return &floors[_like(floor) - 1];
 }
 
@@ -545,6 +627,9 @@ static enum GsTowerRule _rule(int floor) {
 	int part = floor / GS_TOWER_PART;
 	if (floor == DAILY) {
 		return _dailyRule();
+	}
+	if (floor == EVENT) {
+		return kept.event == EVENT_THIEVES ? RULE_GOLD : RULE_NONE;
 	}
 	if (!part || (step != 3 && step != 8 && (step != 6 || floor <= GS_TOWER_FLOORS))) {
 		return RULE_NONE;
@@ -571,7 +656,7 @@ static bool _joinedBy(int floor, int row) {
 #define HARD_FLOOR GS_TOWER_PART /* se abre con el primer tramo */
 
 static bool _hard(int floor) {
-	return kept.hard && floor != DAILY;
+	return kept.hard && floor < DAILY;
 }
 
 /* El dragon del final son varios combates seguidos: con todo el aumento no se acababa nunca. Sube la mitad. */
@@ -581,11 +666,12 @@ static float _harder(int floor, float times) {
 
 static float _baseForce(int floor) {
 	int boss = _like(floor) / 5 - 1;
-	if (floor == DAILY) {
-		int height = kept.height;
+	if (floor >= DAILY) {
+		int height = _height(floor);
+		bool wild = floor == EVENT && kept.event == EVENT_DJINNI;
 		/* Las tablas van por el jefe: las mismas cuentas, a la altura del reto */
-		float force = height <= GS_TOWER_FLOORS ? (_isBoss(floor) ? forces[boss] / 100.0f : 1) : _isBoss(floor) ? lateForces[boss] / 100.0f * (height > 2 * GS_TOWER_FLOORS ? 1 + (height - 2 * GS_TOWER_FLOORS) * endless[1] : 1) : LATE_START + (height - GS_TOWER_FLOORS) * endless[1];
-		return force * DAILY_FORCE;
+		float force = height <= GS_TOWER_FLOORS ? (_isBoss(floor) && !wild ? forces[boss] / 100.0f : 1) : _isBoss(floor) && !wild ? lateForces[boss] / 100.0f * (height > 2 * GS_TOWER_FLOORS ? 1 + (height - 2 * GS_TOWER_FLOORS) * endless[1] : 1) : LATE_START + (height - GS_TOWER_FLOORS) * endless[1];
+		return force * (floor == DAILY ? DAILY_FORCE : wild ? WILD_FORCE + (height < GS_TOWER_FLOORS ? height : GS_TOWER_FLOORS) * WILD_GROWS : kept.event == EVENT_BOSS ? ROAMING_FORCE : 1);
 	}
 	if (floor <= GS_TOWER_FLOORS) {
 		return _isBoss(floor) ? forces[boss] / 100.0f : 1;
@@ -657,9 +743,12 @@ static float _twist(int stat, int floor) {
 	};
 	enum GsTowerRule rule = _rule(floor);
 	int late = _height(floor) > GS_TOWER_FLOORS ? _height(floor) - GS_TOWER_FLOORS : 0;
-	enum GsTowerBlessing blessing = floor == DAILY ? BLESSING_NONE : kept.blessing;
+	enum GsTowerBlessing blessing = floor >= DAILY ? BLESSING_NONE : kept.blessing;
 	float value = 1;
 	unsigned i;
+	if (floor == EVENT && stat == STAT_HP && kept.event != EVENT_THIEVES) {
+		return (kept.event == EVENT_BOSS ? ROAMING_HP : WILD_HP) * (1 + late * endless[0]);
+	}
 	switch (stat) {
 	case STAT_HP:
 		value = rules[rule].hp * (1 + late * endless[0]) * (blessing == BLESSING_STRENGTH ? 0.8f : 1) * _harder(floor, HARD_HP);
@@ -675,7 +764,7 @@ static float _twist(int stat, int floor) {
 		break;
 	}
 	for (i = 0; i < sizeof(mercies) / sizeof(*mercies); ++i) {
-		if (mercies[i].floor == _like(floor)) {
+		if (mercies[i].floor == _like(floor) && !(floor == EVENT && kept.event == EVENT_DJINNI)) {
 			value *= (stat == STAT_HP ? mercies[i].hp : stat == STAT_ATTACK ? mercies[i].attack : 100) / 100.0f;
 		}
 	}
@@ -757,7 +846,7 @@ static void _hurry(uint8_t* enemy, int row, int floor, int together) {
 		enemy[ENEMY_OFF_ACTIONS] += more > most ? most : more;
 	}
 	/* Un jefe del reto ya actua varias veces: le basta con adelantarse */
-	if (_rule(floor) == RULE_FAST && enemy[ENEMY_OFF_ACTIONS] < (floor == DAILY && _isBoss(floor) ? 2 : 3)) {
+	if (_rule(floor) == RULE_FAST && enemy[ENEMY_OFF_ACTIONS] < (floor >= DAILY && _isBoss(floor) ? 2 : 3)) {
 		++enemy[ENEMY_OFF_ACTIONS];
 	}
 	if (swapped.elements) {
@@ -1116,8 +1205,9 @@ static void _collect(struct mCore* core, uint8_t* ram) {
 		if (f->djinni >= 0 && !(ram[DJINN_FLAGS + (f->djinni >> 3)] >> (f->djinni & 7) & 1)) {
 			_give(core, ram, f->djinni);
 		}
-		if (f->summon >= 0 && !(_u32(&ram[SIDE]) >> f->summon & 1)) {
-			_put32(&ram[SIDE], _u32(&ram[SIDE]) | 1u << f->summon);
+		if (f->summon >= 0 && !(kept.known >> f->summon & 1)) {
+			kept.known |= 1u << f->summon;
+			_put32(&ram[SIDE], kept.known);
 			_gain(HUB_GAIN_SUMMON, 0, _u16(&cart[summonTable + f->summon * 8]));
 		}
 	}
@@ -1140,7 +1230,7 @@ static int _prize(int floor) {
 		return floor / 5 - 1;
 	}
 	int late = floor - GS_TOWER_FLOORS;
-	return late % LATE_GEAR || late / LATE_GEAR > GS_GEAR - GS_TOWER_BOSSES ? -1 : GS_TOWER_BOSSES - 1 + late / LATE_GEAR;
+	return late % LATE_GEAR || late / LATE_GEAR > GS_PRIZES - GS_TOWER_BOSSES ? -1 : GS_TOWER_BOSSES - 1 + late / LATE_GEAR;
 }
 
 static int _pay(int floor) {
@@ -1202,19 +1292,15 @@ static void _choose(struct mCore* core, uint8_t* ram) {
 
 /* Como el juego al empezar una partida, pero con otro nivel y otras cosas */
 static void _begin(struct mCore* core, uint8_t* ram) {
-	uint8_t theirs[MEMBERS][UNIT_NAME];
 	uint8_t rows[MEMBERS * CHARACTER_SIZE];
-	uint8_t named = 0;
 	int i, j;
-	for (i = 0; i < MEMBERS; ++i) {
-		memcpy(theirs[i], _unit(ram, i), UNIT_NAME);
-		named |= (_joined(ram, i) && theirs[i][0]) << i;
-	}
 	memset(&kept, 0, sizeof(kept));
 	memset(&ram[UNITS], 0, MEMBERS * UNIT_SIZE);
 	memset(&ram[DJINN_FLAGS], 0, DJINN_FLAGS_SIZE);
 	memset(&ram[SIDE], 0, SIDE_SIZE);
-	_put32(&ram[SIDE], 0xFFFF); /* las invocaciones de un solo elemento las sabe todo el mundo */
+	kept.luck = _dice(GS_NOW);
+	kept.known = (1u << GS_TOWER_BASICS) - 1;
+	_put32(&ram[SIDE], kept.known); /* las demas invocaciones las guardan los jefes */
 	ram[JOINED_FLAGS] = 0xFF;
 	memcpy(rows, &cart[characters], sizeof(rows));
 	for (i = 0; i < MEMBERS; ++i) {
@@ -1229,9 +1315,6 @@ static void _begin(struct mCore* core, uint8_t* ram) {
 	_call(core, CALL_INIT, 0, 0, 0);
 	memcpy(&cart[characters], rows, sizeof(rows));
 	for (i = 0; i < MEMBERS; ++i) {
-		if (named >> i & 1) {
-			memcpy(_unit(ram, i), theirs[i], UNIT_NAME);
-		}
 		_put32(&_unit(ram, i)[UNIT_OFF_EXPERIENCE], _call(core, CALL_EXPERIENCE, i, START_LEVEL, 0));
 	}
 	begun = true;
@@ -1270,6 +1353,7 @@ static void _unpack(uint8_t* ram) {
 	memcpy(&ram[STATE + STATE_PARTY], kept.order, sizeof(kept.order));
 	memcpy(&ram[DJINN_FLAGS], kept.djinn, sizeof(kept.djinn));
 	memcpy(&ram[SIDE], kept.side, sizeof(kept.side));
+	_put32(&ram[SIDE], kept.known);
 	memcpy(&ram[UNITS], kept.units, sizeof(kept.units));
 }
 
@@ -1286,7 +1370,7 @@ static int _lastPart(void) {
 
 int gsTowerStock(uint16_t items[GS_TOWER_SHELF]) {
 	int part = climbed / GS_TOWER_PART;
-	int count = gsGearStock(part < GS_TOWER_PARTS ? part : GS_TOWER_PARTS - 1, items);
+	int count = gsGearStock(part < GS_STOCK_PARTS ? part : GS_STOCK_PARTS - 1, items);
 	if (climbed % GS_TOWER_PART == STOP_MERCHANT && climbed > GS_TOWER_FLOORS) {
 		/* Ya no hay equipo mejor: trae lo que sube los datos para siempre */
 		int item;
@@ -1297,7 +1381,7 @@ int gsTowerStock(uint16_t items[GS_TOWER_SHELF]) {
 		/* El mercader trae equipo de dos tramos mas arriba */
 		uint16_t rare[GS_TOWER_STOCK];
 		struct GsGearStats stats;
-		int total = gsGearStock(part + 2 < GS_TOWER_PARTS ? part + 2 : GS_TOWER_PARTS - 1, rare);
+		int total = gsGearStock(part + 2 < GS_STOCK_PARTS ? part + 2 : GS_STOCK_PARTS - 1, rare);
 		int left = RARE_ITEMS;
 		int i;
 		for (i = 0; i < total && left; ++i) {
@@ -1333,22 +1417,28 @@ static bool _marked(const uint8_t* ram) {
 
 static void _forget(void) {
 	_unswap();
-	free(entrance);
-	entrance = NULL;
+	inside = false;
+	booting = false;
 	fighting = false;
 	waiting = 0;
 	asleep = false;
 	moved = false;
 	pick = 0;
 	dare = false;
+	rise = false;
+	cure = false;
+	buy = 0;
 	smith = 0;
 	daring = false;
+	fight = false;
+	spin = false;
+	walk = 0;
 	news = HUB_NEWS_NOTHING;
 	travel = 0;
 	settling = false;
 	gsHubOpen(false);
 	gsGearOpen(false);
-	ask = ASK_NOTHING;
+	ask = false;
 	state = cart ? TOWER_OUT : TOWER_NONE;
 }
 
@@ -1358,14 +1448,19 @@ static void _goHome(struct mCore* core) {
 	if (_marked(ram) && state == TOWER_LOBBY && !settling) {
 		_keep(ram);
 	}
-	core->loadState(core, entrance);
 	_forget();
+	core->reset(core);
+}
+
+static int _walker(void) {
+	return kept.walker && kept.walker <= MEMBERS ? kept.walker - 1 : WALKER;
 }
 
 static void _travel(struct mCore* core, uint8_t* ram, int entrance) {
 	uint32_t field = core->rawRead32(core, FIELD_POINTER, -1);
 	ram[STATE + STATE_SLEEP] = 0;
 	_put16(&ram[BOARD], climbed + 1);
+	_put32(&ram[LEADER], _walker());
 	_put16(&ram[STATE], GS_HUB_SCENE);
 	_put16(&ram[STATE + STATE_ENTRANCE], entrance);
 	core->rawWrite16(core, field + FIELD_OFF_EXIT, -1, EXIT_AS_SET);
@@ -1377,12 +1472,7 @@ static bool _enter(struct mCore* core, uint8_t* ram) {
 	if (!_playing(ram) || core->rawRead32(core, FIELD_POINTER, -1) >> 24 != 2) {
 		return false;
 	}
-	entrance = malloc(core->stateSize(core));
-	if (!entrance || !core->saveState(core, entrance)) {
-		free(entrance);
-		entrance = NULL;
-		return false;
-	}
+	inside = true;
 	stamp = core->frameCounter(core) * 2654435761u;
 	reward = 0;
 	gained = 0;
@@ -1421,8 +1511,9 @@ static bool _enter(struct mCore* core, uint8_t* ram) {
 	return true;
 }
 
-static bool _climb(struct mCore* core, uint8_t* ram, bool daily) {
-	int floor = daily ? DAILY : climbed + 1;
+/* daily: DAILY, EVENT o 0 */
+static bool _climb(struct mCore* core, uint8_t* ram, int daily) {
+	int floor = daily ? daily : climbed + 1;
 	bool boss = _isBoss(floor);
 	uint32_t field = core->rawRead32(core, FIELD_POINTER, -1);
 	int i, e;
@@ -1441,6 +1532,12 @@ static bool _climb(struct mCore* core, uint8_t* ram, bool daily) {
 	}
 	_keep(ram);
 	daring = daily;
+	trial = daily;
+	if (!daily && kept.event) {
+		/* Se va al subir otro piso */
+		kept.event = EVENT_NONE;
+		changed = true;
+	}
 	if (daily) {
 		gsCallBegin(core);
 		for (i = 0; i < MEMBERS; ++i) {
@@ -1559,8 +1656,19 @@ static int _dailyItem(void) {
 	return GS_BOOST_FIRST + (kept.day - days + 1 + (days - 1) / GS_TOWER_WEEK) % (GS_BOOST_LAST - GS_BOOST_FIRST + 1);
 }
 
+/* Sin contar lo que se da por uno repetido */
+static int _eventShards(void) {
+	return _pay(kept.eventHeight) * (kept.event == EVENT_DJINNI ? 2 : kept.event == EVENT_BOSS ? 6 : 8);
+}
+
+/* Lo que llevan los ladrones */
+static int _eventItem(void) {
+	static const uint16_t loot[] = { 182, 191, 189, 194, 183, 193, 190, 195, 186, 192, 196 };
+	return loot[_dice(kept.luck + kept.events) % (sizeof(loot) / sizeof(*loot))];
+}
+
 static void _finishDaily(const uint8_t* ram) {
-	const struct Floor* f = _floor(DAILY);
+	const struct Floor* f = _floor(trial);
 	int i;
 	changed = true;
 	if ((int16_t) _u16(&ram[STATE + STATE_RESULT]) == RESULT_LOST) {
@@ -1570,13 +1678,18 @@ static void _finishDaily(const uint8_t* ram) {
 		return;
 	}
 	news = HUB_NEWS_DAILY_WON;
-	reward = _dailyShards();
-	kept.streak = _dailyStreak() + 1;
-	kept.dayWon = kept.day;
-	if (kept.streak > kept.streakBest) {
-		kept.streakBest = kept.streak;
+	if (trial == EVENT) {
+		reward = _eventShards();
+		++kept.eventsWon;
+	} else {
+		reward = _dailyShards();
+		kept.streak = _dailyStreak() + 1;
+		kept.dayWon = kept.day;
+		if (kept.streak > kept.streakBest) {
+			kept.streakBest = kept.streak;
+		}
+		++kept.dailies;
 	}
-	++kept.dailies;
 	++kept.wins;
 	for (i = 0; i < KINDS; ++i) {
 		if (f->counts[i]) {
@@ -1644,6 +1757,8 @@ static void _finish(uint8_t* ram) {
 	if (_hard(floor)) {
 		reward *= HARD_PAY;
 	}
+	freshFloor = fresh;
+	medalled = false;
 	if (fresh) {
 		kept.best = floor;
 	} else {
@@ -1666,6 +1781,7 @@ static void _finish(uint8_t* ram) {
 		bool medal = _hard(floor) && !(kept.medals[boss >> 3] >> (boss & 7) & 1);
 		if (medal) {
 			kept.medals[boss >> 3] |= 1 << (boss & 7);
+			medalled = true;
 		}
 		kept.offer = floor;
 		kept.fresh = fresh | medal << 1;
@@ -1690,6 +1806,216 @@ static void _unlock(struct mCore* core, uint8_t* ram) {
 	chest = 0;
 }
 
+/* --- Djinn sueltos, eventos y ruleta --- */
+
+static bool _hasDjinni(const uint8_t* flags, int djinni) {
+	return flags[djinni >> 3] >> (djinni & 7) & 1;
+}
+
+static void _shower(uint8_t* ram, int shards) {
+	uint32_t coins = _u32(&ram[COINS]) + shards;
+	_put32(&ram[COINS], coins > SHARDS_MAX ? SHARDS_MAX : coins);
+}
+
+/* Lo que se da por uno repetido */
+static int _repeated(enum GsTowerSlot kind, int height) {
+	return _pay(height) * (kind == SLOT_SUMMON ? 15 : kind == SLOT_DJINNI ? 8 : 4);
+}
+
+/* Uno al azar de los ochenta. missing: por ciento de que sea de los que faltan. Los que guarda un jefe
+ * tambien pueden salir antes: luego ese jefe da fragmentos. */
+static int _pickDjinni(unsigned dice, int missing) {
+	int lack[DJINN_ALL];
+	int i, count = 0;
+	for (i = 0; i < DJINN_ALL; ++i) {
+		if (!_hasDjinni(kept.djinn, i)) {
+			lack[count++] = i;
+		}
+	}
+	if (count && (int) (dice % 100) < missing) {
+		return lack[dice / 100 % count];
+	}
+	return dice / 100 % DJINN_ALL;
+}
+
+/* Un Djinni, o fragmentos si ya se tiene. Entre gsCallBegin y gsCallEnd. Devuelve los fragmentos. */
+static int _wild(struct mCore* core, uint8_t* ram, int djinni, int height) {
+	if (!_hasDjinni(&ram[DJINN_FLAGS], djinni) && _give(core, ram, djinni)) {
+		return 0;
+	}
+	int shards = _repeated(SLOT_DJINNI, height);
+	_shower(ram, shards);
+	return shards;
+}
+
+static void _prizeEvent(struct mCore* core, uint8_t* ram) {
+	if (kept.event == EVENT_THIEVES) {
+		if (!_hand(core, ram, _eventItem())) {
+			_shower(ram, reward / 2);
+			reward += reward / 2;
+		}
+	} else {
+		reward += _wild(core, ram, kept.eventDjinni, kept.eventHeight);
+	}
+	kept.event = EVENT_NONE;
+}
+
+/* Tras ganar un piso, a veces aparece algo */
+static void _happen(void) {
+	unsigned dice = _dice(kept.luck + kept.wins * 977 + kept.losses * 31);
+	unsigned which = _dice(dice + 1);
+	unsigned like = _dice(dice + 2);
+	int top = climbed < GS_TOWER_FLOORS ? climbed : GS_TOWER_FLOORS;
+	int first = top > EVENT_NEAR ? top - EVENT_NEAR : 0;
+	kept.event = EVENT_NONE;
+	if (dice % 100 >= EVENT_CHANCE && kept.dry < EVENT_DRY) {
+		++kept.dry;
+		return;
+	}
+	kept.dry = 0;
+	++kept.events;
+	kept.eventHeight = climbed;
+	kept.event = which % 100 < 65 || top < 10 ? EVENT_DJINNI : which % 100 < 85 ? EVENT_BOSS : EVENT_THIEVES;
+	kept.eventLike = top;
+	if (kept.event == EVENT_BOSS) {
+		kept.eventLike = (first / 5 + 1 + like % (top / 5 - first / 5)) * 5;
+		if (kept.eventLike % 100 == 0) {
+			kept.eventLike -= 5; /* los dos dragones no salen de su sitio */
+		}
+	} else if (kept.event == EVENT_THIEVES) {
+		kept.eventLike = first + 1 + like % (top - first);
+		kept.eventLike -= kept.eventLike % 5 == 0;
+	}
+	kept.eventDjinni = _pickDjinni(_dice(dice + 3), climbed + FARMED < (int) kept.best ? 10 : kept.event == EVENT_BOSS ? 100 : 75);
+	changed = true;
+}
+
+static int _week(void) {
+	return (_day() + 3) / 7; /* cambia los lunes */
+}
+
+/* Por ciento, y en el orden en que estan puestos */
+static const struct {
+	uint8_t kind;
+	uint8_t chance;
+	uint8_t pay;
+} slots[GS_TOWER_WHEEL] = {
+	{ SLOT_SHARDS, 27, 3 }, { SLOT_ITEM, 12, 4 }, { SLOT_DJINNI, 9, 8 }, { SLOT_ITEM, 12, 4 },
+	{ SLOT_SHARDS, 14, 9 }, { SLOT_ITEM, 10, 5 }, { SLOT_SUMMON, 4, 15 }, { SLOT_ITEM, 12, 0 },
+};
+enum { WHEEL_WEAPON = 1, WHEEL_ARMOR = 3, WHEEL_RING = 5, WHEEL_BOOST = 7 };
+
+/* Una pieza de esa clase, de lo que se vendera mas arriba; mejor si aun no se ha tenido */
+static int _wheelGear(int slot, int height, unsigned dice) {
+	uint16_t items[GS_TOWER_STOCK], good[64], fresh[64];
+	int part = height / GS_TOWER_PART + 2;
+	int goods = 0, news = 0;
+	int back, i;
+	part = part < GS_STOCK_PARTS ? part : GS_STOCK_PARTS - 1;
+	/* De anillos, botas y camisas hay pocos: se miran mas tramos */
+	for (back = 0; back < (slot == WHEEL_RING ? 8 : 2) && part - back >= 0; ++back) {
+		int count = gsGearStock(part - back, items);
+		for (i = 0; i < count; ++i) {
+			struct GsGearStats stats;
+			gsGearStats(items[i], &stats);
+			bool fits = slot == WHEEL_WEAPON ? stats.kind == 1 : slot == WHEEL_ARMOR ? stats.kind >= 2 && stats.kind <= 4 : stats.kind == 5 || stats.kind == 8 || stats.kind == 9;
+			if (!fits || goods == 64) {
+				continue;
+			}
+			good[goods++] = items[i];
+			if (!(kept.found[items[i] >> 3] >> (items[i] & 7) & 1)) {
+				fresh[news++] = items[i];
+			}
+		}
+	}
+	return news ? fresh[dice % news] : goods ? good[dice % goods] : GS_BOOST_FIRST;
+}
+
+/* Los premios de la semana, que ya no cambian hasta la siguiente */
+static void _newWheel(void) {
+	unsigned dice = _dice(kept.luck + _week() * 7919);
+	int lack[GS_TOWER_SUMMONS];
+	int i, count = 0;
+	kept.week = _week();
+	kept.weekHeight = kept.best ? kept.best : 1;
+	for (i = 0; i < GS_TOWER_WHEEL; ++i) {
+		dice = _dice(dice + i + 1);
+		if (slots[i].kind == SLOT_DJINNI) {
+			kept.wheel[i] = _pickDjinni(dice, 85);
+		} else if (slots[i].kind == SLOT_SUMMON) {
+			int id;
+			for (id = GS_TOWER_BASICS; id < GS_TOWER_SUMMONS; ++id) {
+				if (!(kept.known >> id & 1)) {
+					lack[count++] = id;
+				}
+			}
+			kept.wheel[i] = count ? lack[dice % count] : GS_TOWER_BASICS + (int) (dice % (GS_TOWER_SUMMONS - GS_TOWER_BASICS));
+		} else if (slots[i].kind == SLOT_ITEM) {
+			kept.wheel[i] = i == WHEEL_BOOST ? GS_BOOST_FIRST + (int) (dice % (GS_BOOST_LAST - GS_BOOST_FIRST + 1)) : _wheelGear(i, kept.weekHeight, dice);
+		}
+	}
+	changed = true;
+}
+
+static bool _hasSlot(int slot) {
+	int id = kept.wheel[slot];
+	switch (slots[slot].kind) {
+	case SLOT_DJINNI:
+		return _hasDjinni(kept.djinn, id);
+	case SLOT_SUMMON:
+		return kept.known >> id & 1;
+	case SLOT_ITEM:
+		return slot != WHEEL_BOOST && kept.found[id >> 3] >> (id & 7) & 1;
+	}
+	return false;
+}
+
+static void _spinWheel(struct mCore* core, uint8_t* ram) {
+	/* La de cada dia esta echada de antemano: no sirve de nada cerrar y volver a probar */
+	int dice = _dice(kept.luck ^ (_day() * 2654435761u)) % 100;
+	int had = lap.prizes;
+	int told = gained;
+	int at = 0;
+	bool again;
+	spin = false;
+	if (kept.spun == _day() || kept.week != _week()) {
+		return;
+	}
+	while (at < GS_TOWER_WHEEL - 1 && dice >= slots[at].chance) {
+		dice -= slots[at++].chance;
+	}
+	again = _hasSlot(at);
+	int id = kept.wheel[at];
+	int shards = again || slots[at].kind == SLOT_SHARDS ? _pay(kept.weekHeight) * slots[at].pay : 0;
+	gsCallBegin(core);
+	if (!shards && slots[at].kind == SLOT_ITEM && !_hand(core, ram, id)) {
+		gsCallEnd(core);
+		_setNote(TOWER_NOTE_FULL); /* la tirada no se gasta */
+		return;
+	}
+	if (!shards && slots[at].kind == SLOT_DJINNI && !_give(core, ram, id)) {
+		shards = _pay(kept.weekHeight) * slots[at].pay;
+		again = true;
+	}
+	if (!shards && slots[at].kind == SLOT_SUMMON) {
+		kept.known |= 1u << id;
+		_put32(&ram[SIDE], kept.known);
+	}
+	_refresh(core);
+	_rest(core, ram, 0);
+	gsCallEnd(core);
+	lap.prizes = had;
+	gained = told;
+	_shower(ram, shards);
+	hit = at;
+	hitAgain = again;
+	hitWon = shards;
+	kept.spun = _day();
+	++kept.spins;
+	changed = true;
+	_keep(ram);
+}
+
 static void _healBack(uint8_t* ram) {
 	int i;
 	for (i = 0; i < MEMBERS; ++i) {
@@ -1705,10 +2031,12 @@ static void _welcomeDaily(struct mCore* core, uint8_t* ram) {
 		uint32_t coins = _u32(&ram[COINS]) + reward;
 		_put32(&ram[COINS], coins > SHARDS_MAX ? SHARDS_MAX : coins);
 		_teach(core, ram);
-		if (kept.streak > 1) {
+		if (trial == EVENT) {
+			_prizeEvent(core, ram);
+		} else if (kept.streak > 1) {
 			_gain(HUB_GAIN_STREAK, 0, kept.streak);
 		}
-		if (kept.streak % GS_TOWER_WEEK == 0 && !_hand(core, ram, _dailyItem())) {
+		if (trial == DAILY && kept.streak % GS_TOWER_WEEK == 0 && !_hand(core, ram, _dailyItem())) {
 			/* Sin hueco para el objeto: que al menos se note en los fragmentos */
 			coins = _u32(&ram[COINS]) + reward;
 			_put32(&ram[COINS], coins > SHARDS_MAX ? SHARDS_MAX : coins);
@@ -1740,8 +2068,14 @@ static void _welcome(struct mCore* core, uint8_t* ram) {
 		_wake(core, ram);
 		_returnDjinn(core, ram);
 		if (won) {
-			uint32_t coins = _u32(&ram[COINS]) + reward;
-			_put32(&ram[COINS], coins > SHARDS_MAX ? SHARDS_MAX : coins);
+			if (freshFloor && climbed <= GS_TOWER_FLOORS) {
+				/* Lo que guardaba y ya se habia conseguido antes, en fragmentos */
+				const struct Floor* f = &floors[climbed - 1];
+				reward += f->djinni >= 0 && _hasDjinni(&ram[DJINN_FLAGS], f->djinni) ? _repeated(SLOT_DJINNI, climbed) : 0;
+				reward += f->summon >= 0 && kept.known >> f->summon & 1 ? _repeated(SLOT_SUMMON, climbed) : 0;
+			}
+			freshFloor = false;
+			_shower(ram, reward);
 			lap.shards += reward;
 			_teach(core, ram);
 			if (step == 0) {
@@ -1754,6 +2088,15 @@ static void _welcome(struct mCore* core, uint8_t* ram) {
 				_unlock(core, ram);
 			}
 			_collect(core, ram);
+			if (medalled) {
+				memcpy(kept.djinn, &ram[DJINN_FLAGS], sizeof(kept.djinn));
+				reward += _wild(core, ram, _pickDjinni(_dice(kept.luck + kept.wins), 100), climbed);
+			}
+			medalled = false;
+			if (!_isBoss(climbed)) {
+				memcpy(kept.djinn, &ram[DJINN_FLAGS], sizeof(kept.djinn));
+				_happen();
+			}
 			if (step == 0) {
 				_closeLap(ram);
 			}
@@ -1820,6 +2163,20 @@ static void _upgrade(void) {
 	_note(&kept);
 }
 
+/* Antes se sabian dieciseis invocaciones desde el principio: ahora, las que toquen por piso */
+static void _relearn(void) {
+	uint32_t known = (1u << GS_TOWER_BASICS) - 1;
+	int floor;
+	for (floor = 1; floor <= (int) kept.best && floor <= GS_TOWER_FLOORS; ++floor) {
+		if (floors[floor - 1].summon >= 0) {
+			known |= 1u << floors[floor - 1].summon;
+		}
+	}
+	kept.known = known;
+	kept.luck = _dice(GS_NOW);
+	changed = true;
+}
+
 static size_t older; /* lo que mide el archivo leido, si es de una version anterior; 0: no hay que guardar copia */
 
 static bool _readFile(const char* name) {
@@ -1831,7 +2188,7 @@ static bool _readFile(const char* name) {
 	memset(&now, 0, sizeof(now));
 	size_t size = fread(&now, 1, sizeof(now), f);
 	fclose(f);
-	if ((size != sizeof(now) && size != KEPT_SECOND && size != KEPT_FIRST) || memcmp(now.magic, "WYTW", 4) || now.size != size || now.sum != _sum(&now, size)) {
+	if ((size != sizeof(now) && size != KEPT_THIRD && size != KEPT_SECOND && size != KEPT_FIRST) || memcmp(now.magic, "WYTW", 4) || now.size != size || now.sum != _sum(&now, size)) {
 		return false;
 	}
 	if (now.best > GS_TOWER_LAST || now.offer > now.best || now.blessing >= BLESSING_MAX) {
@@ -1841,6 +2198,12 @@ static bool _readFile(const char* name) {
 	older = size == sizeof(now) ? 0 : size;
 	if (size == KEPT_FIRST) {
 		_upgrade();
+	}
+	if (older) {
+		_relearn();
+	}
+	if (kept.event >= EVENT_MAX || kept.eventDjinni >= DJINN_ALL || !kept.eventLike || kept.eventLike > GS_TOWER_FLOORS) {
+		kept.event = EVENT_NONE;
 	}
 	return true;
 }
@@ -1913,12 +2276,12 @@ void gsTowerLoad(const struct mCoreConfig* config) {
 	if (!begun) {
 		memset(&kept, 0, sizeof(kept));
 	}
-	changed = false;
+	changed = older && begun;
 	bestSaved = -1;
 }
 
 void gsTowerSave(struct mCoreConfig* config) {
-	if (!changed || !begun) {
+	if (!alone || !changed || !begun) { /* la historia no toca lo de la torre */
 		return;
 	}
 	changed = false;
@@ -1936,7 +2299,7 @@ static void _fillAlbum(void);
 
 void gsTowerLoadGame(int game, uint8_t* rom, size_t romSize) {
 	int region = rom ? gsRegion(rom) : -1;
-	bool ready = game == 2 && region >= 0 && romSize == ROM_SIZE;
+	bool ready = alone && game == 2 && region >= 0 && romSize == ROM_SIZE;
 	int i;
 	for (i = 0; ready && i < CALL_MAX; ++i) {
 		calls[i] = gsRegionCall(rom, romSize, game, routines[i].entry, routines[i].address);
@@ -1957,19 +2320,18 @@ void gsTowerLoadGame(int game, uint8_t* rom, size_t romSize) {
 	}
 	cart = NULL;
 	_forget();
-	ready = gsGearLoadGame(game, rom, romSize) && ready && gsHubLoadGame(rom, romSize, region);
+	/* En el juego normal no se cambia nada de la ROM */
+	ready = gsGearLoadGame(ready ? game : 0, rom, romSize) && ready && gsHubLoadGame(rom, romSize, region);
 	playing = false;
 	if (ready) {
 		cart = rom;
 		state = TOWER_OUT;
 		_fillAlbum();
-	} else {
-		soon = false;
 	}
 }
 
 bool gsTowerInside(void) {
-	return entrance;
+	return inside;
 }
 
 static void _foes(int floor, uint16_t foes[GS_TOWER_FOES]) {
@@ -1979,6 +2341,59 @@ static void _foes(int floor, uint16_t foes[GS_TOWER_FOES]) {
 		for (j = 0; j < f->counts[i] && n < GS_TOWER_FOES; ++j) {
 			foes[n++] = f->rows[i] + 1;
 		}
+	}
+}
+
+uint32_t gsTowerSummons(void) {
+	return kept.known;
+}
+
+int gsTowerTeacher(int summon) {
+	int i;
+	for (i = 0; i < GS_TOWER_FLOORS && floors[i].summon != summon; ++i) {}
+	return i < GS_TOWER_FLOORS ? i + 1 : 0;
+}
+
+void gsTowerEvent(struct GsTowerEvent* event) {
+	memset(event, 0, sizeof(*event));
+	event->djinni = -1;
+	event->serial = kept.events;
+	if (!inside || !kept.event) {
+		return;
+	}
+	event->kind = kept.event;
+	event->level = _floorLevel(EVENT);
+	event->shards = _eventShards();
+	if (kept.event == EVENT_THIEVES) {
+		event->item = _eventItem();
+	} else {
+		event->djinni = kept.eventDjinni;
+		event->have = _hasDjinni(kept.djinn, kept.eventDjinni);
+		event->shards += event->have ? _repeated(SLOT_DJINNI, kept.eventHeight) : 0;
+	}
+	_foes(EVENT, event->foes);
+}
+
+void gsTowerWheel(struct GsTowerWheel* wheel) {
+	int i;
+	memset(wheel, 0, sizeof(*wheel));
+	wheel->hit = hit;
+	wheel->again = hitAgain;
+	wheel->won = hitWon;
+	wheel->spins = kept.spins;
+	wheel->open = inside && kept.week && kept.week == _week();
+	if (!wheel->open) {
+		return;
+	}
+	wheel->ready = kept.spun != _day();
+	wheel->hours = (DAY_SECONDS - GS_NOW % DAY_SECONDS + 3599) / 3600;
+	wheel->days = 7 - (_day() + 3) % 7;
+	for (i = 0; i < GS_TOWER_WHEEL; ++i) {
+		wheel->slots[i].kind = slots[i].kind;
+		wheel->slots[i].id = slots[i].kind == SLOT_SUMMON ? _u16(&cart[summonTable + kept.wheel[i] * 8]) : kept.wheel[i];
+		wheel->slots[i].shards = _pay(kept.weekHeight) * slots[i].pay;
+		wheel->slots[i].chance = slots[i].chance;
+		wheel->slots[i].have = _hasSlot(i);
 	}
 }
 
@@ -2024,20 +2439,75 @@ int gsTowerForges(int member, struct GsTowerForge out[GS_TOWER_FORGES]) {
 void gsTowerForge(int item) {
 	if (state == TOWER_LOBBY && !ask && !travel && !settling && !moved) {
 		smith = item;
+		patience = PATIENCE;
 	}
 }
 
 void gsTowerDare(void) {
 	if (state == TOWER_LOBBY && !ask && !travel && !settling && !moved && kept.height && kept.dayWon != kept.day) {
 		dare = true;
+		patience = PATIENCE;
+	}
+}
+
+static bool _free(void) {
+	return restless <= RESTLESS && state == TOWER_LOBBY && !ask && !travel && !settling && !moved && !rise && !cure && !buy && !dare && !smith && !fight && !spin && !walk;
+}
+
+void gsTowerFight(void) {
+	if (_free() && kept.event) {
+		fight = true;
+		patience = PATIENCE;
+	}
+}
+
+void gsTowerSpin(void) {
+	if (_free() && kept.spun != _day()) {
+		spin = true;
+		patience = PATIENCE;
+	}
+}
+
+void gsTowerWalk(int member) {
+	if (_free() && member >= 0 && member < MEMBERS && member != _walker()) {
+		walk = member + 1;
+		patience = PATIENCE;
+	}
+}
+
+void gsTowerName(int member, char* out, size_t size) {
+	gsTextName(kept.units[member], 14, out, size);
+}
+
+void gsTowerClimb(void) {
+	if (_free()) {
+		rise = true;
+		patience = PATIENCE;
+	}
+}
+
+void gsTowerHeal(void) {
+	if (_free() && wounded && _shards() >= _heal()) {
+		cure = true;
+		patience = PATIENCE;
+	}
+}
+
+void gsTowerBuy(int item) {
+	if (_free()) {
+		buy = item;
+		patience = PATIENCE;
 	}
 }
 
 void gsTowerRead(struct GsTowerView* view) {
 	memset(view, 0, sizeof(*view));
 	view->state = state;
-	view->busy = ask || soon || travel || dare || smith;
-	view->soon = soon && state == TOWER_OUT;
+	view->busy = ask || travel || dare || smith || rise || cure || buy || fight || spin || walk || (state == TOWER_LOBBY && restless > RESTLESS);
+	view->moving = travel || settling || moved;
+	view->hurt = wounded;
+	view->heal = _heal();
+	view->walker = _walker();
 	view->floor = climbed + 1;
 	view->level = _floorLevel(view->floor);
 	view->boss = _isBoss(view->floor);
@@ -2054,6 +2524,12 @@ void gsTowerRead(struct GsTowerView* view) {
 	int i;
 	for (i = 0; i < GS_TOWER_PART; ++i) {
 		view->way[i] = _rule(first + i);
+		view->guards[i] = -1;
+		if (first + i <= GS_TOWER_FLOORS) {
+			const struct Floor* f = &floors[first + i - 1];
+			view->teach[i] = f->summon >= 0 && !(kept.known >> f->summon & 1) ? _u16(&cart[summonTable + f->summon * 8]) : 0;
+			view->guards[i] = f->djinni >= 0 && !_hasDjinni(kept.djinn, f->djinni) ? f->djinni / DJINN_EACH : -1;
+		}
 	}
 	_foes(view->floor, view->foes);
 	view->canHard = kept.best >= HARD_FLOOR;
@@ -2078,7 +2554,7 @@ bool gsTowerLap(struct GsTowerLap* out) {
 
 /* --- El album --- */
 
-#define ALBUM_SIZE 480
+#define ALBUM_SIZE 640
 static struct {
 	uint8_t album;
 	struct GsTowerPiece piece;
@@ -2122,15 +2598,14 @@ static void _fillAlbum(void) {
 	uint16_t items[GS_TOWER_STOCK];
 	int i, j;
 	pieceCount = 0;
-	for (i = 0; i < GS_TOWER_PARTS; ++i) {
+	for (i = 0; i < GS_STOCK_PARTS; ++i) {
 		int count = gsGearStock(i, items);
 		for (j = 0; j < count; ++j) {
-			_addPiece(-1, (struct GsTowerPiece) { .id = items[j], .source = SOURCE_SHOP, .first = i * GS_TOWER_PART + 1, .last = i + 1 < GS_TOWER_PARTS ? (i + 1) * GS_TOWER_PART : 0 });
+			_addPiece(-1, (struct GsTowerPiece) { .id = items[j], .source = SOURCE_SHOP, .first = i * GS_TOWER_PART + 1, .last = i + 1 < GS_STOCK_PARTS ? (i + 1) * GS_TOWER_PART : 0 });
 		}
 	}
-	for (i = 0; i < GS_GEAR; ++i) {
-		int floor = i < GS_TOWER_BOSSES ? i * 5 + 5 : GS_TOWER_FLOORS + (i + 1 - GS_TOWER_BOSSES) * LATE_GEAR;
-		_addPiece(-1, (struct GsTowerPiece) { .id = gsGearPiece(i), .source = SOURCE_BOSS, .first = floor });
+	for (i = 0; i < GS_PRIZES; ++i) {
+		_addPiece(-1, (struct GsTowerPiece) { .id = gsGearPiece(i), .source = SOURCE_BOSS, .first = gsGearFloor(i) });
 	}
 	for (i = GS_BOOST_FIRST; i <= GS_BOOST_LAST; ++i) {
 		_addPiece(-1, (struct GsTowerPiece) { .id = i, .source = SOURCE_GIFT });
@@ -2141,9 +2616,16 @@ static void _fillAlbum(void) {
 			_addPiece(ALBUM_SPELLS, (struct GsTowerPiece) { .id = power->ability, .source = SOURCE_LEVEL, .who = power->who, .first = power->level });
 		}
 	}
+	uint8_t guarded[DJINN_ALL] = { 0 };
 	for (i = 0; i < GS_TOWER_FLOORS; ++i) {
 		if (floors[i].djinni >= 0) {
+			guarded[floors[i].djinni] = true;
 			_addPiece(ALBUM_DJINN, (struct GsTowerPiece) { .id = floors[i].djinni, .source = SOURCE_FLOOR, .first = i + 1 });
+		}
+	}
+	for (i = 0; i < DJINN_ALL; ++i) {
+		if (!guarded[i]) {
+			_addPiece(ALBUM_DJINN, (struct GsTowerPiece) { .id = i, .source = SOURCE_WILD });
 		}
 	}
 	qsort(pieces, pieceCount, sizeof(*pieces), _byPlace);
@@ -2211,7 +2693,7 @@ void gsTowerDiary(struct GsTowerDiary* diary) {
 	diary->deeds |= (kept.best >= 500) << 12 | (kept.best >= GS_TOWER_LAST) << 13 | (kept.wins >= 500) << 14 | (kept.specials >= 50) << 15 | all << 16;
 	/* Los objetos de la torre sin fin son los ultimos */
 	all = true;
-	for (i = GS_TOWER_BOSSES; i < GS_GEAR; ++i) {
+	for (i = GS_TOWER_BOSSES; i < GS_PRIZES; ++i) {
 		all = all && kept.given[i >> 3] >> (i & 7) & 1;
 	}
 	diary->deeds |= all << 17 | (kept.dailies >= 10) << 18 | (kept.streakBest >= GS_TOWER_WEEK) << 19;
@@ -2232,32 +2714,41 @@ bool gsTowerHas(int row) {
 	return false;
 }
 
+int gsTowerGuard(int floor) {
+	return floors[_like(floor) - 1].rows[0];
+}
+
 int gsTowerBossRow(int boss) {
 	return floors[boss * 5 + 4].rows[0];
 }
 
-void gsTowerEnter(void) {
-	if (state == TOWER_OUT && !ask) {
-		ask = ASK_ENTER;
-		patience = PATIENCE;
-		note = TOWER_NOTE_NONE;
-	}
+void gsTowerOpen(bool tower) {
+	alone = tower;
+	left = false;
 }
 
-void gsTowerEnterSoon(bool wanted) {
-	soon = wanted;
+bool gsTowerOpened(void) {
+	return alone;
+}
+
+bool gsTowerLeft(void) {
+	return left;
 }
 
 void gsTowerLeave(void) {
 	if (state == TOWER_LOBBY && !ask) {
-		ask = ASK_LEAVE;
+		ask = true;
 		patience = PATIENCE;
 		note = TOWER_NOTE_NONE;
 	}
 }
 
+void gsTowerQuiet(void) {
+	note = TOWER_NOTE_NONE;
+}
+
 void gsTowerCancel(void) {
-	ask = ASK_NOTHING;
+	ask = false;
 	note = TOWER_NOTE_NONE;
 }
 
@@ -2303,6 +2794,49 @@ static void _smith(struct mCore* core, uint8_t* ram) {
 	_keep(ram);
 }
 
+/* Curarse, como con el sanador */
+static void _cure(struct mCore* core, uint8_t* ram) {
+	if (_u32(&ram[COINS]) < (uint32_t) _heal()) {
+		return;
+	}
+	_put32(&ram[COINS], _u32(&ram[COINS]) - _heal());
+	gsCallBegin(core);
+	_rest(core, ram, 100);
+	gsCallEnd(core);
+	wounded = false;
+	_keep(ram);
+}
+
+/* Comprar, como con el tendero; se lo queda el primero que lo pueda usar */
+static void _purchase(struct mCore* core, uint8_t* ram) {
+	uint16_t items[GS_TOWER_SHELF];
+	struct GsGearStats stats;
+	int count = gsTowerStock(items);
+	int item = buy;
+	int i;
+	buy = 0;
+	for (i = 0; i < count && items[i] != item; ++i) {}
+	gsGearStats(item, &stats);
+	if (i == count || _u32(&ram[COINS]) < (uint32_t) stats.price) {
+		return;
+	}
+	/* No es un premio: ni se anuncia ni sale en el resumen */
+	int had = lap.prizes;
+	int told = gained;
+	gsCallBegin(core);
+	bool room = _hand(core, ram, item);
+	gsCallEnd(core);
+	lap.prizes = had;
+	gained = told;
+	if (!room) {
+		_setNote(TOWER_NOTE_FULL);
+		return;
+	}
+	_put32(&ram[COINS], _u32(&ram[COINS]) - stats.price);
+	_setNote(TOWER_NOTE_BOUGHT);
+	_keep(ram);
+}
+
 /* En el recibidor, con el juego en calma */
 static void _attend(struct mCore* core, uint8_t* ram) {
 	if (_u16(&ram[STATE]) != GS_HUB_SCENE) {
@@ -2327,12 +2861,50 @@ static void _attend(struct mCore* core, uint8_t* ram) {
 		changed = true;
 		dare = false;
 	}
+	if (kept.week != _week()) {
+		_newWheel();
+		spin = false;
+	}
+	if (spin) {
+		_spinWheel(core, ram);
+	}
+	if (walk) {
+		/* La sala se vuelve a cargar con el */
+		kept.walker = walk;
+		changed = true;
+		walk = 0;
+		_keep(ram);
+		_travel(core, ram, GS_HUB_DOOR);
+		return;
+	}
 	if (smith) {
 		_smith(core, ram);
 	}
+	if (fight) {
+		fight = false;
+		if (kept.event && !_climb(core, ram, EVENT)) {
+			_setNote(TOWER_NOTE_BUSY);
+		}
+		return;
+	}
 	if (dare) {
 		dare = false;
-		if (!_climb(core, ram, true)) {
+		if (!_climb(core, ram, DAILY)) {
+			_setNote(TOWER_NOTE_BUSY);
+		}
+		return;
+	}
+	if (cure) {
+		cure = false;
+		_cure(core, ram);
+		_setNote(TOWER_NOTE_HEALED);
+	}
+	if (buy) {
+		_purchase(core, ram);
+	}
+	if (rise) {
+		rise = false;
+		if (!_climb(core, ram, 0)) {
 			_setNote(TOWER_NOTE_BUSY);
 		}
 		return;
@@ -2344,26 +2916,56 @@ static void _attend(struct mCore* core, uint8_t* ram) {
 	}
 	switch (gsHubWant(ram)) {
 	case HUB_WANT_CLIMB:
-		if (!_climb(core, ram, false)) {
+		if (!_climb(core, ram, 0)) {
 			_travel(core, ram, GS_HUB_GATE);
 			_setNote(TOWER_NOTE_FAILED);
 		}
 		break;
 	case HUB_WANT_LEAVE:
 		_goHome(core);
+		left = true;
 		break;
 	case HUB_WANT_HEAL:
-		if (_u32(&ram[COINS]) >= (uint32_t) _heal()) {
-			_put32(&ram[COINS], _u32(&ram[COINS]) - _heal());
-			gsCallBegin(core);
-			_rest(core, ram, 100);
-			gsCallEnd(core);
-			_keep(ram);
-		}
+		_cure(core, ram);
 		break;
 	case HUB_WANT_NOTHING:
 		break;
 	}
+}
+
+/* Devuelve los botones, que mientras tanto los pone la torre */
+static uint16_t _boot(struct mCore* core, uint8_t* ram) {
+	int step = BOOT_STEP + bootTries * 3;
+	int scene = _u16(&ram[STATE]);
+	if (!booting) {
+		/* Al abrirla, o si se ha reiniciado estando dentro */
+		booting = true;
+		bootFrames = 0;
+		bootTries = 0;
+		core->reset(core);
+		return 0;
+	}
+	if (++bootFrames > BOOT_AGAIN) {
+		core->reset(core);
+		bootFrames = 0;
+		bootTries = (bootTries + 1) % BOOT_TRIES;
+		return 0;
+	}
+	if (playing && scene >= SCENE_FIRST && scene < GS_HUB_SCENE && gsCallCalm(core, ram)) {
+		if (_enter(core, ram)) {
+			booting = false;
+		}
+		return 0;
+	}
+	if (bootFrames >= BOOT_FIRST && bootFrames % step < BOOT_PRESS) {
+		static const uint8_t turns[BOOT_KEYS] = { KEY_BIT_START, KEY_BIT_A, KEY_BIT_B, KEY_BIT_B, KEY_BIT_B };
+		return turns[bootFrames / step % BOOT_KEYS];
+	}
+	return 0;
+}
+
+bool gsTowerBooting(void) {
+	return alone && state == TOWER_OUT && booting;
 }
 
 uint16_t gsTowerRun(struct mCore* core, uint16_t keys) {
@@ -2384,7 +2986,9 @@ uint16_t gsTowerRun(struct mCore* core, uint16_t keys) {
 			uint32_t battle = core->rawRead32(core, BATTLE_POINTER, -1);
 			fighting = true;
 			++spent;
-			if (_rule(daring ? DAILY : climbed + 1) == RULE_NO_PSYNERGY) {
+			/* El juego da por sabidas las que se pueden pagar con los Djinn que se tienen: aqui, solo las aprendidas */
+			_put32(&ram[SIDE], _u32(&ram[SIDE]) & kept.known);
+			if (_rule(daring ? trial : climbed + 1) == RULE_NO_PSYNERGY) {
 				int m;
 				for (m = 0; m < MEMBERS; ++m) {
 					_put16(&_unit(ram, m)[UNIT_OFF_NOW + 2], 0);
@@ -2406,6 +3010,11 @@ uint16_t gsTowerRun(struct mCore* core, uint16_t keys) {
 		} else if (fighting) {
 			_finish(ram);
 		} else if (--waiting <= 0) {
+			/* Que no empiece mas tarde, ya sin los enemigos de la torre */
+			uint32_t field = core->rawRead32(core, FIELD_POINTER, -1);
+			if (field >> 24 == 2 && core->rawRead16(core, field + FIELD_OFF_ENCOUNTER, -1) == FORMATION_OURS) {
+				core->rawWrite16(core, field + FIELD_OFF_ENCOUNTER, -1, 0);
+			}
 			_unswap();
 			gsCallBegin(core);
 			_wake(core, ram);
@@ -2420,12 +3029,18 @@ uint16_t gsTowerRun(struct mCore* core, uint16_t keys) {
 		return now ? keys : 0;
 	}
 	bool calm = gsCallCalm(core, ram);
+	restless = calm ? 0 : restless + 1;
 	if (state == TOWER_OUT) {
 		playing = _playing(ram);
+		return left ? 0 : _boot(core, ram);
 	}
 	if (state == TOWER_LOBBY) {
+		wounded = _hurt(ram);
+		if (begun) {
+			_put32(&ram[SIDE], kept.known);
+		}
 		bool enough = _u32(&ram[COINS]) >= (uint32_t) _heal();
-		struct GsHubFacts facts = { climbed + 1, _floorLevel(climbed + 1), _heal(), kept.best, reward, start + 1, _rule(climbed + 1), _isBoss(climbed + 1), enough, _hurt(ram), kept.offer };
+		struct GsHubFacts facts = { climbed + 1, _floorLevel(climbed + 1), _heal(), kept.best, reward, start + 1, _rule(climbed + 1), _isBoss(climbed + 1), enough, wounded, kept.offer };
 		_setFlag(ram, FLAG_BIT(FLAG_NO_ENCOUNTERS), true);
 		_setFlag(ram, FLAG_BIT(FLAG_CANNOT_SAVE), true);
 		_setFlag(ram, FLAG_BIT(FLAG_ARENA), false);
@@ -2439,23 +3054,14 @@ uint16_t gsTowerRun(struct mCore* core, uint16_t keys) {
 		}
 	}
 	if (ask && calm && !settling) {
-		bool entering = ask == ASK_ENTER;
-		ask = ASK_NOTHING;
-		if (!entering) {
-			_goHome(core);
-		} else if (!_enter(core, ram)) {
-			_setNote(TOWER_NOTE_FAILED);
-		}
+		_goHome(core);
+		left = true;
 		return 0;
 	}
-	if (ask && --patience <= 0) {
-		ask = ASK_NOTHING;
+	if ((ask || dare || rise || cure || buy || smith || fight || spin || walk) && !travel && --patience <= 0) {
+		ask = dare = rise = cure = fight = spin = false;
+		buy = smith = walk = 0;
 		_setNote(TOWER_NOTE_BUSY);
-	}
-	if (soon && state == TOWER_OUT && calm && playing && _u16(&ram[STATE]) >= SCENE_FIRST && _u16(&ram[STATE]) <= GS_HUB_SCENE) {
-		soon = false;
-		_enter(core, ram);
-		return 0;
 	}
 	if (settling) {
 		/* Quien pasa los textos pulsando A no quiere abrir el menu al volver */
@@ -2477,8 +3083,8 @@ uint16_t gsTowerRun(struct mCore* core, uint16_t keys) {
 }
 
 void gsTowerClose(struct mCore* core) {
-	soon = false;
 	if (gsTowerInside()) {
 		_goHome(core);
 	}
+	booting = false;
 }

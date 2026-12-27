@@ -40,6 +40,9 @@ enum GsTowerNote {
 	TOWER_NOTE_BUSY, /* hay un menu, un dialogo o una escena a medias */
 	TOWER_NOTE_NO_ROOM, /* nadie tiene hueco para un premio: lo tendra en cuanto lo haya */
 	TOWER_NOTE_FAILED,
+	TOWER_NOTE_BOUGHT,
+	TOWER_NOTE_FULL, /* nadie tiene hueco para lo que se quiere comprar */
+	TOWER_NOTE_HEALED,
 };
 
 /* Lo que cambia en algunos pisos */
@@ -111,6 +114,7 @@ enum GsTowerSource {
 	SOURCE_BOSS, /* el jefe del piso first */
 	SOURCE_FLOOR, /* al superar el piso first */
 	SOURCE_LEVEL, /* la aprende who en el nivel first */
+	SOURCE_WILD, /* eventos, modo dificil y ruleta */
 	SOURCE_GIFT, /* cofres, retos y jefes repetidos */
 };
 
@@ -136,6 +140,47 @@ struct GsTowerDaily {
 	int hours; /* las que faltan para el siguiente */
 };
 
+/* Lo que puede aparecer tras ganar un piso: un combate aparte, que se va al subir otro */
+enum GsTowerEventKind {
+	EVENT_NONE,
+	EVENT_DJINNI, /* un Djinni salvaje */
+	EVENT_BOSS, /* un jefe errante, mas duro, que guarda un Djinni */
+	EVENT_THIEVES, /* ladrones cargados de fragmentos, y un objeto */
+	EVENT_MAX,
+};
+
+struct GsTowerEvent {
+	enum GsTowerEventKind kind;
+	int serial; /* cambia con cada uno */
+	int level;
+	int djinni; /* elemento x 20 + numero, o -1 */
+	bool have; /* ya se tiene */
+	int shards; /* con lo que se da de mas si ya se tiene */
+	int item;
+	uint16_t foes[GS_TOWER_FOES]; /* fila + 1 */
+};
+
+/* La ruleta: una tirada al dia, y otros premios cada lunes */
+#define GS_TOWER_WHEEL 8
+enum GsTowerSlot { SLOT_SHARDS, SLOT_ITEM, SLOT_DJINNI, SLOT_SUMMON };
+struct GsTowerWheel {
+	struct {
+		enum GsTowerSlot kind;
+		int id; /* objeto, elemento x 20 + numero, o la Psinergia de la invocacion */
+		int shards; /* lo que da; en los demas, si ya se tiene */
+		int chance; /* por ciento */
+		bool have;
+	} slots[GS_TOWER_WHEEL];
+	bool open; /* ya hay premios */
+	bool ready; /* queda la tirada de hoy */
+	int hours; /* para la siguiente */
+	int days; /* para que cambien los premios */
+	int spins; /* cambia con cada tirada */
+	int hit; /* donde ha caido la ultima, o -1 */
+	bool again; /* ya se tenia: ha dado fragmentos */
+	int won; /* cuantos */
+};
+
 /* Lo hecho en un tramo, de un punto de guardado al siguiente */
 #define GS_TOWER_PRIZES 16
 struct GsTowerLap {
@@ -158,8 +203,8 @@ enum GsTowerPrize { PRIZE_ITEM, PRIZE_DJINNI, PRIZE_SPELL }; /* objeto, elemento
 
 struct GsTowerView {
 	enum GsTowerState state;
+	bool moving; /* se esta cargando la sala */
 	bool busy; /* hay algo pedido que aun no se ha hecho */
-	bool soon; /* espera a que se abra la partida */
 	int floor; /* el que toca, o en el que se esta: 1 es el primero */
 	int level; /* de sus enemigos */
 	bool boss;
@@ -172,9 +217,14 @@ struct GsTowerView {
 	enum GsTowerBlessing blessing;
 	struct GsTowerOffer offer;
 	bool picked; /* ya elegida: se da en cuanto el juego deja el dialogo o el menu */
+	uint16_t teach[GS_TOWER_PART]; /* invocacion que guarda el jefe de cada piso del tramo, si aun no se sabe */
+	int8_t guards[GS_TOWER_PART]; /* elemento del Djinni que guarda, o -1 */
 	enum GsTowerRule way[GS_TOWER_PART]; /* la regla de cada piso del tramo del que toca */
 	uint16_t foes[GS_TOWER_FOES]; /* quien espera en ese piso: fila + 1; 0: nadie mas */
 	bool met; /* a ese jefe ya se le ha vencido */
+	bool hurt; /* alguien necesita curarse */
+	int heal; /* lo que cuesta */
+	int walker; /* quien camina por la sala */
 	bool canHard; /* ya se puede elegir el modo dificil */
 	bool hard;
 };
@@ -185,16 +235,31 @@ void gsTowerLoadGame(int game, uint8_t* rom, size_t romSize);
 void gsTowerLoad(const struct mCoreConfig* config);
 void gsTowerSave(struct mCoreConfig* config); /* solo si ha cambiado */
 
-/* Mientras tanto no se puede guardar la partida: ni el juego, ni los estados de mGBA */
-bool gsTowerInside(void);
+/* La torre es un juego aparte: usa la ROM del segundo, pero ni lee ni toca sus partidas. Se decide antes de
+ * abrir la ROM; con false, la torre no existe. */
+void gsTowerOpen(bool alone);
+bool gsTowerOpened(void);
+bool gsTowerLeft(void); /* han pedido salir: hay que cerrar el juego */
+bool gsTowerInside(void); /* ya se esta en ella */
 void gsTowerRead(struct GsTowerView* view);
 
-/* Piden algo; se hace en gsTowerRun, en cuanto el juego este en calma. Lo demas se pide andando por el
- * recibidor: subir, comprar y curarse. */
-void gsTowerEnter(void);
-void gsTowerEnterSoon(bool wanted); /* en cuanto la partida este abierta */
+/* Piden algo; se hace en gsTowerRun, en cuanto el juego este en calma. Subir, comprar y curarse se
+ * puede tambien andando por el recibidor. */
+void gsTowerClimb(void);
+void gsTowerFight(void); /* el combate del evento */
+void gsTowerSpin(void);
+void gsTowerWalk(int member); /* quien camina por la sala; no cambia quien lucha */
+void gsTowerName(int member, char* out, size_t size);
+void gsTowerEvent(struct GsTowerEvent* event);
+void gsTowerWheel(struct GsTowerWheel* wheel);
+uint32_t gsTowerSummons(void); /* un bit por cada una aprendida */
+int gsTowerTeacher(int summon); /* piso del jefe que la guarda, o 0 si se sabe desde el principio */
+void gsTowerHeal(void);
+void gsTowerBuy(int item);
+bool gsTowerBooting(void); /* se esta abriendo: va deprisa y sin hacer caso a los botones */
 void gsTowerLeave(void);
 void gsTowerCancel(void);
+void gsTowerQuiet(void); /* el aviso ya se ha visto */
 void gsTowerStart(int part); /* empezar en otro tramo ya superado */
 /* El modo dificil. A medio tramo hay que repetirlo; el reto de hoy no cambia. */
 void gsTowerHard(bool on);
@@ -215,6 +280,7 @@ bool gsTowerBeaten(int row);
 bool gsTowerHas(int row); /* sale en algun piso */
 /* El jefe de un piso: su fila */
 int gsTowerBossRow(int boss);
+int gsTowerGuard(int floor); /* fila del primer enemigo de ese piso */
 /* Lo que vende ahora la tienda. Devuelve cuantos. */
 int gsTowerStock(uint16_t items[GS_TOWER_SHELF]);
 

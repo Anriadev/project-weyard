@@ -6,7 +6,6 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 #include "gs-gear.h"
 
-#include "gs-faces.h"
 #include "gs-region.h"
 #include "gs-text.h"
 
@@ -41,6 +40,8 @@
 #define DJINN_SIZE 12
 #define FIRST_DJINNI 300
 
+#define DJINNI -1
+
 #define ICONS 370 /* los del juego; detras, los nuestros */
 #define ICON_PIXELS 256
 #define ICON_REFS 4
@@ -51,12 +52,11 @@ struct Piece {
 	uint16_t item;
 	uint8_t type;
 	uint8_t users;
-	uint16_t look; /* objeto del que se tine el icono */
-	uint8_t dye;
 	uint16_t attack;
 	uint8_t defense;
 	uint16_t unleash;
 	uint8_t element;
+	uint16_t floor; /* donde se consigue */
 	uint8_t effects[4][2];
 	const char* names[2]; /* con el codigo de articulo del juego delante */
 	const char* texts[2];
@@ -92,10 +92,6 @@ static const uint32_t stageTables[2] = { 0x128970, 0x128988 };
 static const uint32_t spriteTables[2] = { 0x130D0C, 0x130D24 };
 #define GHOST_PIRATE (350 + 8)
 static const uint8_t ghostSprite[4] = { 0x3E, 0x02, 0x82, 0x26 };
-
-/* Oscuro, medio y claro, en la paleta de los iconos */
-static const uint8_t dyes[][3] = { { 0 }, { 1, 8, 7 }, { 12, 2, 3 }, { 11, 3, 4 }, { 1, 6, 5 }, { 12, 9, 10 }, { 13, 14, 15 } };
-enum { INK_BLACK = 1, INK_YELLOW = 4, INK_GREY = 13, INK_SILVER = 14, INK_WHITE = 15 };
 
 static uint8_t* cart = NULL;
 static uint32_t rows;
@@ -157,14 +153,17 @@ static uint32_t _writeTexts(uint32_t at, int region, const struct GsRegionTexts*
 	}
 	for (i = 0; i < GS_POWERS; ++i) {
 		all[count++] = (struct GsTextChange) { texts->spells + powers[i].ability, powers[i].names[region] };
-		all[count++] = (struct GsTextChange) { texts->spellTexts + powers[i].ability, powers[i].texts[region] };
+		if (*powers[i].texts[region]) { /* los golpes de las armas no tienen ficha */
+			all[count++] = (struct GsTextChange) { texts->spellTexts + powers[i].ability, powers[i].texts[region] };
+		}
 	}
-	for (i = 0; i < TEXTS; ++i) {
+	const int total = count;
+	for (i = 0; i < total; ++i) {
 		count = 0;
 		if (done[i]) {
 			continue;
 		}
-		for (j = i; j < TEXTS; ++j) {
+		for (j = i; j < total; ++j) {
 			if (all[j].message >> 8 == all[i].message >> 8) {
 				group[count++] = all[j];
 				done[j] = true;
@@ -180,30 +179,6 @@ static uint32_t _writeTexts(uint32_t at, int region, const struct GsRegionTexts*
 }
 
 /* --- Iconos --- */
-
-static bool _grey(int ink) {
-	return ink >= INK_GREY;
-}
-
-static void _dye(uint8_t* pixels, int dye) {
-	/* De cada tinta, si es oscura, media o clara */
-	static const uint8_t shades[16] = { 0, 0, 0, 1, 2, 1, 0, 2, 0, 1, 2, 0, 0, 0, 1, 2 };
-	int greys = 0;
-	int colors = 0;
-	int i;
-	for (i = 0; i < ICON_PIXELS; ++i) {
-		greys += _grey(pixels[i]);
-		colors += pixels[i] > INK_BLACK && !_grey(pixels[i]);
-	}
-	/* Se tine lo que mas abunda: la hoja de una espada, o la tela de un traje */
-	bool metal = greys >= colors;
-	for (i = 0; i < ICON_PIXELS; ++i) {
-		int ink = pixels[i];
-		if (ink > INK_BLACK && _grey(ink) == metal) {
-			pixels[i] = dyes[dye][shades[ink]];
-		}
-	}
-}
 
 static void _bits(uint8_t* to, unsigned* at, const char* bits) {
 	for (; *bits; ++bits, ++*at) {
@@ -257,11 +232,13 @@ static uint32_t _writeIcons(uint32_t at, int region) {
 	at += (ICONS + GS_GEAR) * 4;
 	for (i = 0; i < GS_GEAR; ++i) {
 		uint8_t pixels[ICON_PIXELS];
-		uint32_t look = _u32(&cart[old + _u16(&_row(pieces[i].look)[ITEM_OFF_ICON]) * 4]) - 0x08000000;
-		if (look >= ROM_SIZE || at + ICON_PIXELS * 2 > FREE_END || !gsFaceUnpack(cart, ROM_SIZE, look, pixels, sizeof(pixels))) {
+		int j;
+		if (at + ICON_PIXELS * 2 > FREE_END) {
 			return 0;
 		}
-		_dye(pixels, pieces[i].dye);
+		for (j = 0; j < ICON_PIXELS; ++j) {
+			pixels[j] = drawings[i][j >> 1] >> (j & 1) * 4 & 0xF;
+		}
 		_put32(&cart[table + (ICONS + i) * 4], 0x08000000 + at);
 		at += (_pack(pixels, &cart[at]) + 3) & ~3;
 	}
@@ -277,6 +254,7 @@ static void _writePiece(int which) {
 	const struct Piece* p = &pieces[which];
 	uint8_t* row = _row(p->item);
 	int i;
+	memset(row, 0, ITEM_SIZE); /* algunas eran llaves y materiales de la historia */
 	row[ITEM_OFF_TYPE] = p->type;
 	_put16(&row[ITEM_OFF_EQUIP], p->users);
 	_put16(&row[ITEM_OFF_ICON], ICONS + which);
@@ -303,7 +281,7 @@ static void _writePower(const struct Power* p, int region, uint32_t djinn) {
 	_put16(&row[10], p->strength);
 	memcpy(&cart[showTables[region] + p->ability * 4], &cart[showTables[region] + p->like * 4], 4);
 	cart[stageTables[region] + p->ability] = cart[stageTables[region] + p->like];
-	if (p->who < 0) {
+	if (p->who == DJINNI) {
 		row = &cart[djinn + (p->ability - FIRST_DJINNI) * DJINN_SIZE];
 		_put16(row, p->ability);
 		memcpy(&row[4], p->stats, sizeof(p->stats));
@@ -315,13 +293,8 @@ static bool _free(const uint8_t* rom) {
 	if (!_blank(&rom[FREE_AT], FREE_CHECKED - FREE_AT)) {
 		return false;
 	}
-	for (i = 0; i < GS_GEAR; ++i) {
-		if (!_blank(&rom[rows + pieces[i].item * ITEM_SIZE], ITEM_SIZE)) {
-			return false;
-		}
-	}
 	for (i = 0; i < GS_POWERS; ++i) {
-		if (powers[i].who >= 0 && !_blank(&rom[abilities + powers[i].ability * ABILITY_SIZE], ABILITY_SIZE)) {
+		if (powers[i].who != DJINNI && !_blank(&rom[abilities + powers[i].ability * ABILITY_SIZE], ABILITY_SIZE)) {
 			return false;
 		}
 	}
@@ -329,7 +302,7 @@ static bool _free(const uint8_t* rom) {
 }
 
 bool gsGearLoadGame(int game, uint8_t* rom, size_t romSize) {
-	static const char mark[8] = "WEYARD3";
+	static const char mark[8] = "WEYARD5";
 	const struct GsRegionTexts* texts;
 	int region, i;
 	if (game != 2 || !rom || romSize != ROM_SIZE || (region = gsRegion(rom)) < 0 || !(texts = gsRegionTexts(rom, game))) {
@@ -409,13 +382,13 @@ void gsGearOpen(bool open) {
 	if (!open) {
 		return;
 	}
-	for (part = 0; part < GS_TOWER_PARTS; ++part) {
+	for (part = 0; part < GS_STOCK_PARTS; ++part) {
 		for (i = 0; i < GS_TOWER_STOCK && stocks[part][i]; ++i) {
 			_put16(_row(stocks[part][i]), _worth(stocks[part][i], part));
 		}
 	}
 	for (i = 0; i < GS_GEAR; ++i) {
-		_put16(_row(pieces[i].item), _worth(pieces[i].item, i / 2));
+		_put16(_row(pieces[i].item), _worth(pieces[i].item, pieces[i].floor / 10));
 	}
 }
 
@@ -460,7 +433,7 @@ void gsGearBoosts(bool dear) {
 
 int gsGearStock(int part, uint16_t items[GS_TOWER_STOCK]) {
 	int count = 0;
-	if (part >= 0 && part < GS_TOWER_PARTS) {
+	if (part >= 0 && part < GS_STOCK_PARTS) {
 		for (; count < GS_TOWER_STOCK && stocks[part][count]; ++count) {
 			items[count] = stocks[part][count];
 		}
@@ -470,6 +443,10 @@ int gsGearStock(int part, uint16_t items[GS_TOWER_STOCK]) {
 
 int gsGearPiece(int which) {
 	return pieces[which].item;
+}
+
+int gsGearFloor(int which) {
+	return pieces[which].floor;
 }
 
 const struct GsPower* gsGearPower(int which) {
@@ -492,8 +469,15 @@ void gsGearStats(int item, struct GsGearStats* stats) {
 	stats->forged = gsGearForged(item);
 	stats->users = row[ITEM_OFF_EQUIP];
 	stats->unleash = row[ITEM_OFF_UNLEASH_CHANCE] ? _u16(&row[ITEM_OFF_UNLEASH]) : 0;
+	/* Los grandes van partidos en dos: aqui, juntos */
+	int j, count = 0;
 	for (i = 0; i < 4; ++i) {
-		stats->effects[i].kind = row[ITEM_OFF_EFFECTS + i * 4];
-		stats->effects[i].amount = (int8_t) row[ITEM_OFF_EFFECTS + i * 4 + 1];
+		int kind = row[ITEM_OFF_EFFECTS + i * 4];
+		for (j = 0; j < count && stats->effects[j].kind != kind; ++j) {}
+		if (kind) {
+			count += j == count;
+			stats->effects[j].kind = kind;
+			stats->effects[j].amount += (int8_t) row[ITEM_OFF_EFFECTS + i * 4 + 1];
+		}
 	}
 }

@@ -10,7 +10,8 @@ typedef unsigned char u8;
 typedef unsigned short u16;
 typedef unsigned u32;
 
-#define LEADER_SPRITE 4
+/* Quien camina: Felix, pero hasta que se une al grupo es otra persona */
+#define LEADER_SPRITE (*(volatile int*) (0x02000420 + 0x34))
 #define ATTENDANT 8
 #define MARK_X 216
 #define GATE 5
@@ -110,7 +111,7 @@ static int _ask(int who, int text) {
 }
 
 static void _look(void) {
-	T->face(ATTENDANT, *(u32*) (0x02000420 + 0x34), 0);
+	T->face(ATTENDANT, LEADER_SPRITE, 0);
 }
 
 static void _go(int z) {

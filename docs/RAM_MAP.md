@@ -319,6 +319,20 @@ Milisegundos por fotograma en Azahar (el límite para 60 FPS es 16,7), antes y d
 Para medir: compilar con `-DGS_PRUEBA=ON`, poner `1` o `2` en `/mGBA/prueba.txt` y leer `/mGBA/medida.txt`
 (también deja huellas de RAM e imagen). Está apagado en la versión normal. Falta medir en la consola.
 
+### Audio sin cortes y menos interrupciones (26-12-2026)
+
+- Causa de los cortes: la cola de sonido empezaba con un solo bloque de ~20 ms y nunca recuperaba colchon, asi que se vaciaba
+  cada pocos segundos aunque el juego fuera a tiempo. `main.c`: reserva de 80 ms, correccion de ritmo de hasta 0,8 % y
+  fotogramas por turno (un retraso corto se recupera). Tambien habia un `memset` que se salia de `audioLeft`.
+- `timer.c`, `audio.c`: GS2 pide sonido 1056 veces por fotograma (GS1, 352). Los avisos que solo avanzan la muestra se aplican
+  juntos (`GBATimerCatchUp`); `GBATimerSync` antes de tocar relojes, control de sonido o guardar estado. RAM, registros, ciclos
+  e imagen salen identicos; la muestra se coloca a su hora exacta (puede moverse una muestra respecto a antes).
+- `mgba/perfil/*.gcda`: perfil de los dos juegos y la torre para GCC (`GS_PERFIL_USAR`). Si cambia mucho un archivo o el
+  compilador, hay que rehacerlo: compilar con `-fprofile-generate`, jugar y copiar los `.gcda`. Sin ellos compila igual.
+- Azahar mide a 268 MHz; la New 3DS va a 804. A 268: GS1 9,7 -> 7,3 ms, GS2 20,5 -> 18,5, torre 22,1 -> 20.
+- Para contar silencios en Azahar: un `sdmc:/3ds/dspfirm.cdc` de relleno, `cpu_clock_percentage=300` y `1r`/`2r`/`3r` en
+  `prueba.txt` (con `k` detras juega solo). Antes: 1 corte cada 4 a 6 s en los tres; despues: 0 en un minuto en cada uno.
+
 ## Idioma del port
 
 El port usa el idioma de la ROM (cuarta letra del código, `0xAF`): `S`, español; cualquier otra, inglés.
@@ -472,8 +486,8 @@ desde el mapa o el combate vuelven allí (`backTab`, `_leaveList`). El personaje
 ## Nombre y portada
 
 La app se llama **Project Weyard** (`build.sh`: nombre del menú HOME y archivos `dist/ProjectWeyard.*`; el identificador `0xF6512` es el de antes, así
-que se instala encima). Fondo, título e icono propios: `tools/portada/pinta.py` los pinta por capas (necesita numpy y scipy;
-con `CAPAS="logo icono"` solo esas) y `tools/portada/empaqueta.py` los pasa a `gs-cover.bin`.
+que se instala encima). Fondo, título e icono propios: `tools/portada/pinta.py` los pinta por capas (necesita numpy y scipy; sirve el Python de
+`E:\AnimeStudio\ComfyUI_windows_portable\python_embeded`; con `CAPAS="logo icono"` solo esas) y `tools/portada/empaqueta.py` los pasa a `gs-cover.bin`.
 Si cambia una imagen hay que ejecutar los dos y compilar; el icono lo recoge solo `tools/portada.py`.
 
 `gs-cover.c` mueve las capas en la pantalla inicial (rayos, fuego de los faros, motas, destello) y, con la palanca 3D subida, pinta un segundo ojo;
@@ -565,7 +579,7 @@ El grupo empieza en el nivel 5. Nivel de los enemigos: `5 + 85·((piso−1)/199)
 - Premio: `DAILY_PAY` (5) pisos, +10 % por dia seguido hasta siete, y cada siete un objeto que sube un dato (191-196). Con todo lleno, el doble de fragmentos.
 - En el archivo: `day`, `height`, `dayWon`, `streak`, `streakBest`, `dailies`, 12 de los 24 bytes que quedaban libres.
 - Los dialogos nuevos son los tres ultimos de `more` en `gs-towerhub.c`; el guion `report` se compila con `tools/torre/guiones.py`.
-- El reloj de la consola se puede cambiar.
+- El reloj de la consola se puede cambiar: si hay coliseo, el servidor tendra que poner la fecha.
 
 ### Coleccion de la torre
 
@@ -588,6 +602,18 @@ El grupo empieza en el nivel 5. Nivel de los enemigos: `5 + 85·((piso−1)/199)
 - `gsTowerHard()`: a medio tramo vuelve a su principio. Boton arriba en la pagina principal; medallas en Jefes; 4 logros mas (24).
 - Medido con el robot que solo ataca (sin Psinergia, Djinn ni mejoras): recibe entre 1,1 y 2,2 veces mas. En dificil pierde en los jefes 75, 175, 200, 250 y 300.
 
+### Coliseo (aplazado; solo estudiado, sin codigo ni pruebas)
+
+Leido en un estudio publico del codigo del segundo juego (PascalPixel/alchemy, `games/tla/src/battle`: battle_run.c, battle_turn.c, battle_link.c). Falta comprobarlo en las ROM.
+
+- El juego ya trae el combate por cable, 3 contra 3, con los dibujos de los personajes en el lado rival: marca 0x16C y numero de rivales en el byte de marcas 0x3F0.
+- `btRun` copia las fichas rivales (6 x 0x14C) de un almacen de la sala (`ActorSpriteSlots`; direccion por localizar) cuando `isLink` (+68 del estado de batalla) ya vale 1. La cuarta ficha hace de lista de Djinn en recuperacion del rival.
+- Idea: hacer de cable desde la app. Anular `btLinkBattleSyncTurn` y `btLinkBattleWaitSync` (devolver 0) y cambiar `btAppendLinkedActions` por un guion nuestro que espere a que la app escriba las ordenes del rival.
+- Orden (16 bytes): unidad, hueco, prioridad, orden (0 atacar, 1 Psinergia, 2 objeto, 3 defender, 5 Djinni = elemento << 8 | numero, 6 invocar), parametro, objetivo (0x100 | puesto del grupo, 0x180 | puesto del rival), alcance, numero de accion.
+- El reloj de 15 s solo empieza si el otro lado escribe "EDVS": sin tocarlo, no sale.
+- La busqueda por los textos "EXEC" dio datos, no codigo: las rutinas siguen sin localizar en las dos ROM.
+- Los equipos de otras personas son datos de fuera: habria que validar todo (objetos, niveles, Psinergias, nombres) y recalcular los datos con las rutinas del juego. Las mejoras +1 a +5 son de cada consola: decidir si cuentan.
+
 ### Pulido de la torre: copia, ayuda y dificultad
 
 - **Copia del avance**: si `weyard-tower.sav` es de una version anterior (3000 o 3276 bytes), antes de escribir el nuevo se copia a `weyard-tower-<bytes>.sav` (`_keepOlder`). Para volver a la version anterior: quitar el nuevo y devolverle el nombre a la copia.
@@ -596,3 +622,49 @@ El grupo empieza en el nivel 5. Nivel de los enemigos: `5 + 85·((piso−1)/199)
 - Jefe del 250 (indice 37, el del 190): `lateForces` 237 -> 140; antes se perdia siempre. En dificil, el dragon final (piso 200 y sus vueltas) sube la mitad que los demas (`_harder`): vida x1.175, fuerza x1.1.
 - Normal sin mejoras, 2 o mas peleas por jefe: del 5 al 400 se ganan todos al menos una vez; a veces se pierden 190, 275, 300 y 350. Mejoras +5: entre un 10 y un 20 % menos de daño. Dificil +0: 75 y 100 ganados, 200, 250 y 300 a veces.
 - El 140 (Mago Estelar) puede eternizarse si solo se le pega a el: cura y se protege con las esferas. No es un cuelgue.
+
+### Torre sin partida guardada
+
+- Quien camina no siempre es Felix: su numero esta en el estado principal +0x34 (4 Felix, 5 Nadia al empezar la historia). El guion de la reja movia siempre al 4: con Nadia acababa sin mover a nadie, el circulo se disparaba otra vez, pasaban los 600 fotogramas de `START_PATIENCE`, la torre quitaba sus enemigos y salia el Djinni de la formacion 1, sin vuelta. Ahora `guiones.c` usa ese numero, y al agotarse la espera se borra el encuentro pedido.
+- `_boot()`: si la memoria de guardado no tiene ningun bloque «CAMELOT» y no hay escena abierta, la torre reinicia el juego y lo empieza sola (START, A, B, B, B), al doble de velocidad. Reintenta a otro ritmo a los 1200 fotogramas, cuatro veces. Entra en la escena 5. `borrowed`: nombres del juego por defecto, y al salir se reinicia en vez de volver a esa partida.
+- Prueba: `tools/torre/prueba6.c` (arranque sin guardado; `DESFASE` y `LENTO` cambian el ritmo).
+
+### La torre, juego aparte (sustituye a lo anterior sobre entrar desde la partida)
+
+- `gsTowerOpen(true)` antes de `mGUIRun`, con `runner->alone`: no se abre el .sav (va uno en memoria), ni el estado automatico, ni trucos, copias, ranuras o traspaso, y no se guarda nada de eso. Favoritas propias (`gsFavoritesTower`). Solo escribe `weyard-tower.sav`, `towerFloor` y sus favoritas.
+- Con `gsTowerOpen(false)` la torre no existe y la ROM del segundo juego no se cambia en nada.
+- `_boot()` empieza siempre una partida que no se guarda; si se reinicia estando dentro, vuelve a entrar sola. Nombres por defecto. Salir (`gsTowerLeft` -> `runner->finish`) devuelve a la pantalla de inicio.
+- En la torre no salen cofres ni Djinn que faltan (Guia, Djinn y mapa).
+- Comprobado con huellas md5 de toda la carpeta antes y despues de jugar: solo cambian los archivos de la torre.
+
+### Vida de los enemigos al ganar
+
+Unos 60 fotogramas despues de caer todos, el juego vuelve a poner al maximo la vida del primer hueco de enemigos, hasta que se cierra el combate. El panel lo tapa (`_watchFoes`/`_keepBeaten` en `gs-panel.c`): vistos todos a 0 tres veces seguidas, se quedan derrotados. Se olvida al acabar, al cargar una ranura (`gsPanelJumped`) o si vive alguno de otra forma.
+En la torre el mapa no tiene "Ver mundo".
+
+### Interfaz de la torre: todo tocando
+
+- `gsTowerClimb`, `gsTowerHeal` y `gsTowerBuy` piden lo mismo que el circulo, el sanador y el tendero; se hace en `_attend`, y si en `PATIENCE` fotogramas el juego no queda en calma, se olvida.
+- Con un menu o un dialogo abiertos mas de `RESTLESS` fotogramas (`gsCallCalm` falso; andar no cuenta), los botones se apagan y se avisa.
+- `gs-towerpage.c`: pagina principal con Luchar y Curar; al tocar un piso del camino se cuenta que hay (`_tellFloor`); `TOWER_PAGE_PARTS` para elegir tramo, modo dificil y resumen; ayuda en tres paginas. En la torre las pestañas se llaman Torre y Ajustes.
+
+### Invocaciones, eventos y ruleta de la torre
+
+- **Invocaciones:** se empieza con las 4 de un Djinn (`GS_TOWER_BASICS`); las otras 25 las guardan jefes (`summons` en `pisos.py`, del 10 al 195). Lo aprendido vive en `kept.known`, NO en la RAM: al empezar cada combate, y cuando cambia quien pelea, el juego rehace los 16 bits bajos de `0x0200024C` con las que se pueden pagar (rutina en `0x08118F6C`). `gsTowerRun` los recorta con `kept.known` en cada fotograma de combate y los repone en la sala. `gsSummonsRead` usa `gsTowerSummons()` en la torre.
+- **Djinn:** 44 con piso (4 para empezar, uno por jefe); los otros 36, sueltos (`SOURCE_WILD`).
+- **Eventos** (`_happen`): tras ganar un piso que no sea de jefe, 35 %, seguro al quinto sin nada. Djinni salvaje 65 %, jefe errante 20 % (desde el 10), ladrones 15 %. Piso falso `EVENT` 2001, mismo camino que el reto (`trial`): vida entera, al perder no se pierde nada. Se va al subir otro piso. Repitiendo pisos 20 o mas por debajo del record casi siempre sale repetido. Un jefe vencido por primera vez en dificil da un Djinni que falte.
+- **Ruleta:** `slots[]` (8 premios, suman 100). Premios nuevos los lunes (`_week`, `_newWheel`), segun `kept.luck` y el record. La tirada de cada dia esta echada de antemano: cerrar y volver no la cambia. Repetido: fragmentos (`_repeated`). Sin hueco para un objeto, la tirada no se gasta.
+- **Guardado:** 3596 bytes; los de 3532 se pasan solos (`_relearn` recalcula las invocaciones por el record: quien tenia las 16 primeras pierde las de jefes no vencidos).
+- Prueba: `tools/torre/prueba7.c` (`H` prepara `PISO`, `v` fuerza evento `EV`, `e/E/z/B` lo pelea, `r` ruleta `DIAS`, `s` reparto, `D` reto; `VIEJO` no borra lo guardado).
+
+### Quién camina por la torre
+- `0x02000454` (u32): personaje que camina (0 Isaac … 7 Piers). Se escribe en `_travel`, antes de cargar la sala; vale cualquiera de los ocho.
+- La elección va en `Kept.walker` (personaje + 1; 0 = Jenna, como antes), en uno de los bytes libres: las partidas anteriores siguen valiendo.
+- Pose 9 (la de entrar en una sala; tablas en `0x08300000 + n * 20 + 16`, iguales en en/es): solo está bien en Isaac, Felix y Jenna. Garet e Iván la tienen vacía, Mía pide el dibujo 81 y solo tiene 78 (se cuelga), Sheba está tumbada y Piers asiente sin parar. `gsHubOpen` pone a esos cinco la pose 1 (quieto, parpadeando) mientras se está en la torre.
+- Piers: la recepcionista (fila 8) lleva el bit 0 del byte 23, «usar los dibujos del anterior de la lista». Solo está ese anterior (7) si camina Piers, y salían iguales. `gsHubOpen` anula esa mirada (`0x080CA82A` en, `0x080D382A` es).
+
+### Aspecto de la pantalla táctil (repaso)
+- Colores con significado (`gsUiPanel`): rojo luchar o sin vuelta atrás, verde comprar/curar/usar, dorado premio, claro elegido, apagado no se puede. `gsUiBadge` (!) donde hay algo pendiente.
+- `gsUiScene`: sala de piedra dibujada con rectángulos detrás de los enemigos. `gsUiBack`: todos los «Volver».
+- Torre: principal con escena, senda y seis puertas (`DOOR_*`); tienda de 5 x 2 y Mejorar de 8, con su botón de pagar (un toque elige, el botón paga); «Otros pisos» con el jefe del final de cada tramo (`gsTowerGuard`).
+- Objetos: cuadrícula de 5 x 3 en los dos juegos y en la torre.

@@ -6,6 +6,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 #include "gs-summons.h"
 #include "gs-region.h"
+#include "gs-tower.h"
 
 #include <string.h>
 
@@ -58,11 +59,13 @@ int gsSummonsRead(const uint8_t* ram, struct GsSummon* summons, uint8_t standby[
 			++standby[entry[0] & 3];
 		}
 	}
-	uint32_t learned = _u32(&ram[LEARNED]) | ALWAYS;
+	/* En la torre hay que ganarselas todas */
+	uint32_t learned = gsTowerOpened() ? gsTowerSummons() : _u32(&ram[LEARNED]) | ALWAYS;
 	for (i = 0; i < (unsigned) games[version].count; ++i) {
 		int id = data[gsRegionData(data, version + 1, games[version].order) + i];
 		const uint8_t* p = &data[gsRegionData(data, version + 1, games[version].table) + id * 8];
 		summons[i].spell = p[0] | (p[1] << 8);
+		summons[i].id = id;
 		summons[i].owned = learned >> id & 1;
 		summons[i].ready = summons[i].owned;
 		for (j = 0; j < 4; ++j) {

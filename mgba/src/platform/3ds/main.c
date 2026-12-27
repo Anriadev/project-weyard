@@ -73,9 +73,9 @@ static enum DarkenMode {
 
 #define _3DS_INPUT 0x3344534B
 
-#define AUDIO_SAMPLES 1280
-#define AUDIO_SAMPLE_BUFFER (AUDIO_SAMPLES * 16)
-#define DSP_BUFFERS 4
+#define AUDIO_SAMPLES 1024
+#define DSP_BUFFERS 16
+#define FRAMES_BEHIND 4 // cuantos fotogramas de retraso se recuperan
 
 static struct m3DSRotationSource {
 	struct mRotationSource d;
@@ -116,12 +116,14 @@ static s64 lateTicks = 0; // lo que se arrastra de retraso
 static mColor* screenshotBuffer = NULL;
 static struct mAVStream stream;
 static int16_t* audioLeft = NULL;
-static size_t audioPos = 0;
 static double fpsRatio;
 static C3D_Tex outputTexture[2];
 static int activeOutputTexture = 0;
 static ndspWaveBuf dspBuffer[DSP_BUFFERS];
 static int bufferId = 0;
+static unsigned audioRate = 32768; // la del juego
+static double audioBend = 1;
+static bool audioFilling = true; // juntando la reserva, en silencio
 static bool frameLimiter = true;
 static u32 frameCounter;
 
@@ -185,6 +187,18 @@ static bool _initGpu(void) {
 #ifdef GS_PRUEBA
 static volatile int testPictures = 0;
 static volatile int testOffset = -1;
+static bool testReal = false; /* con el ritmo de verdad, en vez de a todo correr */
+static bool testPlay = false; /* pulsa teclas solo */
+static int testRound = 0;
+#ifdef GS_PERFIL
+void __gcov_dump(void);
+#endif
+static u64 testWorst = 0;
+static int testSilences = 0; /* veces que el altavoz se quedo sin nada */
+static int testDrops = 0; /* bloques tirados por no caber */
+static int testLate = 0; /* fotogramas que pasan de 16,7 ms */
+static unsigned testRate = 0;
+extern uint64_t mVideoThreadWaited;
 #endif
 
 static void _frameReady(void) {
@@ -301,15 +315,19 @@ static void _drawStart(void) {
 	frameStarted = true;
 
 	int screen = screenMode >= SM_PA_TOP ? GSP_SCREEN_TOP : GSP_SCREEN_BOTTOM;
+	u32 now = C3D_FrameCounter(screen);
 	if (frameLimiter) {
-		u32 oldFrame = frameCounter;
-		frameCounter = C3D_FrameCounter(screen);
-		while (oldFrame == frameCounter) {
+		// GS3DS: cada fotograma tiene su turno. Si uno se retrasa, los siguientes no esperan
+		// hasta recuperar lo perdido; asi el juego y la musica no se quedan atras
+		++frameCounter;
+		if ((s32) (now - frameCounter) > FRAMES_BEHIND || (s32) (frameCounter - now) > 1) {
+			frameCounter = now > FRAMES_BEHIND ? now - FRAMES_BEHIND : now;
+		}
+		while ((s32) (C3D_FrameCounter(screen) - frameCounter) < 0) {
 			gspWaitForAnyEvent();
-			frameCounter = C3D_FrameCounter(screen);
 		}
 	} else {
-		frameCounter = C3D_FrameCounter(screen);
+		frameCounter = now;
 	}
 	C3D_FrameBegin(0);
 	ctrStartFrame();
@@ -449,9 +467,49 @@ static void _setup(struct mGUIRunner* runner) {
 
 static void _gameLoaded(struct mGUIRunner* runner);
 
+// GS3DS: el sonido no empieza hasta tener una reserva, y si se agota se vuelve a juntar:
+// asi un fotograma lento no lo corta. Mientras suena, la velocidad se ajusta un pelo
+// (menos de lo que se nota al oido) para que la reserva ni se vacie ni se desborde.
+// Solo si la consola no da abasto un buen rato se frena mas: mejor lento que a trozos.
+#define AUDIO_RESERVE 80 // milisegundos
+#define AUDIO_BEND 0.008 // cuanto se ajusta normalmente, a cada lado
+#define AUDIO_BRAKE 0.15 // cuanto se frena con la reserva casi vacia
+
+static void _audioRate(void) {
+	ndspChnSetRate(0, audioRate * fpsRatio * audioBend);
+}
+
+static int _audioQueued(void) {
+	int queued = 0;
+	int i;
+	for (i = 0; i < DSP_BUFFERS; ++i) {
+		queued += dspBuffer[i].status == NDSP_WBUF_QUEUED || dspBuffer[i].status == NDSP_WBUF_PLAYING;
+	}
+	return queued;
+}
+
+static int _audioReserve(void) {
+	int blocks = (audioRate * AUDIO_RESERVE / 1000 + AUDIO_SAMPLES - 1) / AUDIO_SAMPLES;
+	return blocks < 2 ? 2 : blocks > DSP_BUFFERS / 2 ? DSP_BUFFERS / 2 : blocks;
+}
+
+static void _restartAudio(unsigned rate) {
+	int i;
+	ndspChnWaveBufClear(0);
+	for (i = 0; i < DSP_BUFFERS; ++i) {
+		dspBuffer[i].status = NDSP_WBUF_FREE;
+	}
+	bufferId = 0;
+	audioRate = rate;
+	audioBend = 1;
+	audioFilling = true;
+	ndspChnSetPaused(0, true);
+	_audioRate();
+}
+
 /* Al abrir un juego; al volver de la pausa solo hace falta _gameLoaded */
 static void _gameOpened(struct mGUIRunner* runner) {
-	gsBackupsOpenGame(runner->core);
+	gsBackupsOpenGame(runner->alone ? NULL : runner->core);
 	_gameLoaded(runner);
 }
 
@@ -479,22 +537,28 @@ static void _gameLoaded(struct mGUIRunner* runner) {
 		break;
 	}
 	osSetSpeedupEnable(true);
+	frameCounter = C3D_FrameCounter(screenMode >= SM_PA_TOP ? GSP_SCREEN_TOP : GSP_SCREEN_BOTTOM);
+#ifdef GS_PRUEBA
+	FILE* test = fopen("/mGBA/prueba.txt", "r");
+	if (test) {
+		fgetc(test);
+		testReal = fgetc(test) == 'r';
+		testPlay = fgetc(test) == 'k';
+		fclose(test);
+	}
+#endif
 	gsPanelLoadGame(runner->core);
 	gsFavoritesLoad(&runner->config);
 	gsChestsLoad(&runner->config);
 	gsTowerLoad(&runner->config);
 
-	if (hasSound != NO_SOUND) {
-		audioPos = 0;
-	}
 	if (hasSound == DSP_SUPPORTED) {
 		unsigned sampleRate = runner->core->audioSampleRate(runner->core);
 		if (!sampleRate) {
 			sampleRate = 32768;
 		}
 		fpsRatio = mCoreCalculateFramerateRatio(runner->core, 16756991. / 280095.);
-		ndspChnSetRate(0, sampleRate * fpsRatio);
-		memset(audioLeft, 0, AUDIO_SAMPLE_BUFFER * 2 * sizeof(int16_t));
+		_restartAudio(sampleRate);
 	}
 	unsigned mode;
 	if (mCoreConfigGetUIntValue(&runner->config, "screenMode", &mode) && mode < SM_MAX) {
@@ -543,12 +607,10 @@ static void _gameLoaded(struct mGUIRunner* runner) {
 	}
 }
 
-/* Se cierra el juego: lo que se guarde ahora tiene que ser la partida, no la torre */
 static void _gameUnloaded(struct mGUIRunner* runner);
 static void _gameClosed(struct mGUIRunner* runner) {
 	gsTowerClose(runner->core);
 	gsTowerSave(&runner->config);
-	runner->holdAutosave = false;
 	_gameUnloaded(runner);
 }
 
@@ -763,6 +825,10 @@ static void _drawFrame(struct mGUIRunner* runner, bool faded) {
 	u64 testNow = svcGetSystemTick();
 	if (testStart) {
 		testCore += testNow - testStart;
+		if (testNow - testStart > testWorst) {
+			testWorst = testNow - testStart;
+		}
+		testLate += testNow - testStart > FRAME_TICKS;
 	}
 	testDraw = testNow;
 	if (testOffset < 0 && testCore > 60 * FRAME_TICKS / 60) {
@@ -792,7 +858,10 @@ static void _drawFrame(struct mGUIRunner* runner, bool faded) {
 		if (!testLog) {
 			testLog = fopen("/mGBA/medida.txt", "w");
 		}
-		fprintf(testLog, "juego %.2f ms  resto %.2f ms\n", testCore / 120 / 268111.856, testOther / 120 / 268111.856);
+		fprintf(testLog, "juego %.2f ms  peor %.2f  tarde %i  resto %.2f ms  silencios %i  tirados %i  audio %u  espera %.2f\n", testCore / 120 / 268111.856, testWorst / 268111.856, testLate, testOther / 120 / 268111.856, testSilences, testDrops, testRate, mVideoThreadWaited / 120 / 268111.856);
+		mVideoThreadWaited = 0;
+		testWorst = 0;
+		testLate = testSilences = testDrops = 0;
 		fflush(testLog);
 		testCore = testOther = 0;
 		testFrames = 0;
@@ -881,8 +950,8 @@ static uint16_t _pollGameInput(struct mGUIRunner* runner) {
 	gsFavoritesSave(&runner->config);
 	gsChestsSave(&runner->config);
 	gsTowerSave(&runner->config);
-	// Lo de dentro de la torre no es la partida: que no la pise el guardado automatico
-	runner->holdAutosave = gsTowerInside();
+	// Al salir de la torre se vuelve a la pantalla de inicio
+	runner->finish = gsTowerLeft();
 	if (screenMode >= SM_PA_TOP) {
 		unsigned mode = SM_PA_TOP + gsShortcutsScreen(screenMode - SM_PA_TOP);
 		if (mode != screenMode) {
@@ -893,7 +962,32 @@ static uint16_t _pollGameInput(struct mGUIRunner* runner) {
 	}
 	gameTicks = svcGetSystemTick();
 #ifdef GS_PRUEBA
-	frameLimiter = false;
+	if (testPlay && !gsTowerBooting()) {
+		static const uint16_t pressed[] = { 0, 0x10, 0x80, 0, 1, 2, 0x40, 0x20, 0x200, 0, 8, 8, 0, 0x100, 1, 1 };
+		++testRound;
+		if (gsTowerOpened()) {
+			struct GsTowerView view;
+			gsTowerRead(&view);
+			if (testRound % 60 == 0 && view.state == TOWER_LOBBY && !view.busy) {
+				gsTowerClimb();
+			}
+			keys |= testRound % 16 < 4 ? 1 : 0;
+		} else {
+			keys |= pressed[testRound / 40 % 16];
+		}
+	}
+#ifdef GS_PERFIL
+	static int played = 0;
+	if (++played == 1500) {
+		__gcov_dump();
+		FILE* f = fopen("/mGBA/perfil.txt", "w");
+		fprintf(f, "ok\n");
+		fclose(f);
+	}
+#endif
+	if (!testReal) {
+		frameLimiter = false;
+	}
 	testStart = svcGetSystemTick();
 	if (testDraw) {
 		testOther += testStart - testDraw;
@@ -1033,31 +1127,62 @@ static void _requestImage(struct mImageSource* source, const void** buffer, size
 
 static void _postAudioBuffer(struct mAVStream* stream, struct mAudioBuffer* buffer) {
 	UNUSED(stream);
-	if (hasSound == DSP_SUPPORTED) {
-		int startId = bufferId;
-		while (dspBuffer[bufferId].status == NDSP_WBUF_QUEUED || dspBuffer[bufferId].status == NDSP_WBUF_PLAYING) {
-			bufferId = (bufferId + 1) & (DSP_BUFFERS - 1);
-			if (bufferId == startId) {
-				mAudioBufferClear(buffer);
-				return;
-			}
-		}
-		void* tmpBuf = dspBuffer[bufferId].data_pcm16;
-		memset(&dspBuffer[bufferId], 0, sizeof(dspBuffer[bufferId]));
-		dspBuffer[bufferId].data_pcm16 = tmpBuf;
-		dspBuffer[bufferId].nsamples = AUDIO_SAMPLES;
-		mAudioBufferRead(buffer, dspBuffer[bufferId].data_pcm16, AUDIO_SAMPLES);
-		DSP_FlushDataCache(dspBuffer[bufferId].data_pcm16, AUDIO_SAMPLES * 2 * sizeof(int16_t));
-		ndspChnWaveBufAdd(0, &dspBuffer[bufferId]);
+	if (hasSound != DSP_SUPPORTED) {
+		return;
 	}
+	int queued = _audioQueued();
+	int reserve = _audioReserve();
+	if (!queued && !audioFilling) {
+		audioFilling = true;
+		ndspChnSetPaused(0, true);
+#ifdef GS_PRUEBA
+		++testSilences;
+#endif
+	}
+	if (queued == DSP_BUFFERS || (queued > reserve * 2 && !frameLimiter)) {
+		// Con el avance rapido sobra sonido
+		mAudioBufferClear(buffer);
+#ifdef GS_PRUEBA
+		++testDrops;
+#endif
+		return;
+	}
+	ndspWaveBuf* block = &dspBuffer[bufferId];
+	int16_t* samples = block->data_pcm16;
+	bufferId = (bufferId + 1) % DSP_BUFFERS;
+	memset(block, 0, sizeof(*block));
+	block->data_pcm16 = samples;
+	block->nsamples = AUDIO_SAMPLES;
+	mAudioBufferRead(buffer, samples, AUDIO_SAMPLES);
+	DSP_FlushDataCache(samples, AUDIO_SAMPLES * 2 * sizeof(int16_t));
+	ndspChnWaveBufAdd(0, block);
+	++queued;
+
+	if (audioFilling) {
+		if (queued >= reserve) {
+			audioFilling = false;
+			ndspChnSetPaused(0, false);
+		}
+		return;
+	}
+	double off = (double) (queued - reserve) / reserve;
+	double bend = 1 + AUDIO_BEND * (off > 1 ? 1 : off);
+	if (off < -0.5) {
+		bend -= AUDIO_BRAKE * (-0.5 - off) * 2;
+	}
+	audioBend += (bend - audioBend) / (off < -0.5 ? 6 : 16);
+	_audioRate();
 }
 
 static void _audioRateChanged(struct mAVStream* stream, unsigned sampleRate) {
 	UNUSED(stream);
-	if (!sampleRate) {
-		sampleRate = 32768;
+	audioRate = sampleRate ? sampleRate : 32768;
+#ifdef GS_PRUEBA
+	testRate = audioRate;
+#endif
+	if (hasSound == DSP_SUPPORTED) {
+		_audioRate();
 	}
-	ndspChnSetRate(0, sampleRate * fpsRatio);
 }
 
 static enum GUIKeyboardStatus _keyboardRun(struct GUIKeyboardParams* keyboard) {

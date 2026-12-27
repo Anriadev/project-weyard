@@ -580,5 +580,5 @@ void gsBestiaryDraw(struct GUIFont* font, const struct GsBestiaryView* view) {
 		gsUiPanel(x, STRIP_Y, ARROW_W, STRIP_H, many ? BTN_ON : BTN_OFF);
 		gsUiArrow(x + ARROW_W / 2 - 3, STRIP_Y + STRIP_H / 2 - 4, i);
 	}
-	gsUiButton(font, 320 - BACK_W, STRIP_Y, BACK_W, STRIP_H, BTN_ON, "Volver");
+	gsUiBack(font, 320 - BACK_W, STRIP_Y, BACK_W, STRIP_H);
 }

@@ -336,7 +336,8 @@ void gsSelectorRun(struct mGUIRunner* runner) {
 #ifdef GS_PRUEBA
 		FILE* test = fopen("/mGBA/prueba.txt", "r");
 		if (test) {
-			selected = fgetc(test) == '2' ? ITEM_GS2 : ITEM_GS1;
+			int which = fgetc(test);
+			selected = which == '3' ? ITEM_TOWER : which == '2' ? ITEM_GS2 : ITEM_GS1;
 			open = true;
 			fclose(test);
 		}
@@ -354,12 +355,18 @@ void gsSelectorRun(struct mGUIRunner* runner) {
 			continue;
 		} else if (open && paths[_game(selected)][0]) {
 			const char* path = paths[_game(selected)];
-			mCoreConfigSetValue(&runner->config, "lastGame", path);
-			mCoreConfigSave(&runner->config);
+			bool tower = selected == ITEM_TOWER;
+			if (!tower) {
+				mCoreConfigSetValue(&runner->config, "lastGame", path);
+				mCoreConfigSave(&runner->config);
+			}
 			_freeArt();
-			gsTowerEnterSoon(selected == ITEM_TOWER);
+			/* La torre es otro juego: solo aprovecha la ROM */
+			gsTowerOpen(tower);
+			runner->alone = tower;
 			mGUIRun(runner, path);
-			gsTowerEnterSoon(false);
+			runner->alone = false;
+			gsTowerOpen(false);
 		} else {
 			_draw(runner, selected);
 			continue;

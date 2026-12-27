@@ -358,7 +358,7 @@ void gsChestsDraw(struct GUIFont* font, const struct GsChestsView* view) {
 		snprintf(text, sizeof(text), gsT("Más %i/%i"), view->page + 1, pages);
 		gsUiButton(font, w, STRIP_Y, PAGE_W, STRIP_H, BTN_ON, text);
 	}
-	gsUiButton(font, 320 - BACK_W, STRIP_Y, BACK_W, STRIP_H, BTN_ON, "Volver");
+	gsUiBack(font, 320 - BACK_W, STRIP_Y, BACK_W, STRIP_H);
 }
 
 bool gsChestsButton(struct GUIFont* font, const struct GsChestsView* view, int x, int y, int w, int h) {

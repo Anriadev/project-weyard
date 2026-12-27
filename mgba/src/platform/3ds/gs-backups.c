@@ -218,7 +218,7 @@ void gsBackupsOpenGame(struct mCore* core) {
 	confirm = -1;
 	wanted = -1;
 	base[0] = '\0';
-	if (core->platform(core) != mPLATFORM_GBA) {
+	if (!core || core->platform(core) != mPLATFORM_GBA) {
 		return;
 	}
 	char code[3];
@@ -372,5 +372,5 @@ void gsBackupsDraw(struct GUIFont* font, const struct GsBackupsView* view) {
 		gsUiButton(font, ACTION_X, y + (h - 27) / 2, ACTION_W, 27, view->confirm == i ? BTN_LIT : BTN_ON, view->confirm == i ? "¿Seguro?" : "Recuperar");
 	}
 	gsUiNote(font, STRIP_Y, 320 - BACK_W, view->failed || view->confirm >= 0 ? COL_GOLD : COL_TEXT, view->failed ? "No se pudo recuperar" : view->confirm >= 0 ? "El juego se reiniciará. Toca otra vez" : view->count ? "Antes se copia la partida actual" : "");
-	gsUiButton(font, 320 - BACK_W, STRIP_Y, BACK_W, STRIP_H, BTN_ON, "Volver");
+	gsUiBack(font, 320 - BACK_W, STRIP_Y, BACK_W, STRIP_H);
 }

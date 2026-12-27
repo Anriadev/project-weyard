@@ -9,6 +9,7 @@
 #include "gs-slots.h"
 
 #include "ctr-gpu.h"
+#include "gs-panel.h"
 #include "gs-lang.h"
 #include "gs-map.h"
 #include "gs-text.h"
@@ -248,6 +249,7 @@ bool gsSlotsSave(struct mCore* core, int slot) {
 }
 
 bool gsSlotsLoad(struct mCore* core, int slot) {
+	gsPanelJumped();
 	return mCoreLoadState(core, FIRST_SLOT + slot, SAVESTATE_RTC);
 }
 
@@ -347,5 +349,5 @@ void gsSlotsDraw(struct GUIFont* font, const struct GsSlotsView* view, const cha
 	bool asking = view->confirm >= 0;
 	gsUiNote(font, STRIP_Y, 320 - BACK_W, note || asking ? COL_GOLD : COL_TEXT, asking ? saving ? "Se cambiará por esta. Toca otra vez" : "Perderás lo no guardado. Toca otra vez" :
 		note ? note : saving ? "Elige dónde guardar" : "Elige cuál cargar");
-	gsUiButton(font, 320 - BACK_W, STRIP_Y, BACK_W, STRIP_H, BTN_ON, "Volver");
+	gsUiBack(font, 320 - BACK_W, STRIP_Y, BACK_W, STRIP_H);
 }

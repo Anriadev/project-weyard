@@ -775,15 +775,19 @@ uint16_t GBAIORead(struct GBA* gba, uint32_t address) {
 	switch (address) {
 	// Reading this takes two cycles (1N+1I), so let's remove them preemptively
 	case GBA_REG_TM0CNT_LO:
+		GBATimerSync(gba);
 		GBATimerUpdateRegister(gba, 0, 2);
 		break;
 	case GBA_REG_TM1CNT_LO:
+		GBATimerSync(gba);
 		GBATimerUpdateRegister(gba, 1, 2);
 		break;
 	case GBA_REG_TM2CNT_LO:
+		GBATimerSync(gba);
 		GBATimerUpdateRegister(gba, 2, 2);
 		break;
 	case GBA_REG_TM3CNT_LO:
+		GBATimerSync(gba);
 		GBATimerUpdateRegister(gba, 3, 2);
 		break;
 
