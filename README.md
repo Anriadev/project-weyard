@@ -16,6 +16,9 @@ It is a modified version of the [mGBA](https://mgba.io) emulator. The panel read
   <sub>In FBI, choose <b>Remote Install</b> → <b>Scan QR Code</b>. It always installs the <a href="../../releases/latest">latest version</a>.</sub>
 </p>
 
+> [!WARNING]
+> **For the New Nintendo 3DS family only.** On the 2DS the games are too slow to play, and the original 3DS has the same hardware. See [Supported consoles](#supported-consoles) before you install.
+
 > [!IMPORTANT]
 > **No game is included.** You need your own legally obtained ROMs. This repository contains no ROMs, saves or save states, and links to none. Portraits, icons, maps and names on the bottom screen are read from your ROM while you play.
 
@@ -23,6 +26,7 @@ It is a modified version of the [mGBA](https://mgba.io) emulator. The panel read
 
 - [What it does](#what-it-does)
 - [Controls](#controls)
+- [Supported consoles](#supported-consoles)
 - [Supported games](#supported-games)
 - [Installation](#installation)
 - [Building from source](#building-from-source)
@@ -201,6 +205,17 @@ An original 3D banner, icon and fanfare for the HOME Menu.
 | Y | Change the screen size |
 | Touch screen | The companion panel |
 
+## Supported consoles
+
+| Console | Status |
+|---|---|
+| New Nintendo 3DS XL | ✅ Tested: runs smoothly |
+| New Nintendo 3DS, New 2DS XL | 🟡 Not tested. Same hardware as the New 3DS XL, so it should run the same |
+| Nintendo 2DS | ❌ Tested: it opens, but it lags too much to play, and fast forward lags too |
+| Nintendo 3DS, 3DS XL | ❌ Not tested. Same hardware as the 2DS, so it is not recommended |
+
+The older models have a much slower processor and less memory, which is not enough to emulate the game and keep the touch panel running at the same time.
+
 ## Supported games
 
 | Game | English (USA, Europe) | Spanish (Spain) |
@@ -212,7 +227,7 @@ The panel depends on the exact layout of these versions. Other languages are not
 
 ## Installation
 
-You need a New Nintendo 3DS, New 3DS XL or New 2DS XL with custom firmware such as [Luma3DS](https://github.com/LumaTeam/Luma3DS).
+You need a New Nintendo 3DS, New 3DS XL or New 2DS XL ([why?](#supported-consoles)) with custom firmware such as [Luma3DS](https://github.com/LumaTeam/Luma3DS).
 
 1. In [FBI](https://github.com/Steveice10/FBI), choose **Remote Install** → **Scan QR Code** and scan the code at the top of this page. Your console needs to be connected to the internet.
 2. If you prefer to do it by hand, download `ProjectWeyard.cia` from the [Releases](../../releases/latest) page, copy it to your SD card and install it with FBI.
@@ -261,7 +276,7 @@ Comments in the panel's code are in Spanish.
 ## Project status
 
 - Developed for and tested on a **New Nintendo 3DS XL**.
-- The original 3DS and 2DS have not been tested and will probably be too slow.
+- The 2DS has been tested and is too slow. The original 3DS shares its hardware. See [Supported consoles](#supported-consoles).
 - Found a bug? Open an [issue](../../issues) with the game, its language, where you were and what you tapped. Please do not attach ROMs.
 
 ## Credits
